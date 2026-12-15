@@ -1,5 +1,6 @@
 #include "z_jail.h"
 #include <time.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 
 /* Inode append-only flag (the "a" in chattr +a). Defined locally so we do not
@@ -49,7 +50,10 @@ static const char AXIOM_GENESIS_HASH[65] =
  * BLAKE2b-256 hex digest as prev_hash. This anchors the hash chain to the
  * current tail so the next record we append commits to it. Any failure (no
  * file, empty file, unreadable) leaves the genesis (all-zero) anchor in place. */
-static void audit_load_prev_hash(axiom_audit *audit)
+/* The caller holds an exclusive flock on fd (see axiom_audit_open), so the
+   tail read here and the subsequent append are atomic w.r.t. other writers:
+   two concurrent processes cannot both anchor to the same predecessor. */
+static void audit_load_prev_hash(axiom_audit *audit, int fd)
 {
     static uint8_t buf[65536];
     axiom_blake2b_ctx ctx;
@@ -57,21 +61,16 @@ static void audit_load_prev_hash(axiom_audit *audit)
     off_t size, want;
     ssize_t rd;
     size_t start, end;
-    int fd;
 
     memcpy(audit->prev_hash_hex, AXIOM_GENESIS_HASH, sizeof(AXIOM_GENESIS_HASH));
 
-    fd = open(audit->path, O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
-    if (fd < 0) return;
-
     size = lseek(fd, 0, SEEK_END);
-    if (size <= 0) { close(fd); return; }
+    if (size <= 0) return;
 
     want = (size < (off_t)sizeof(buf)) ? size : (off_t)sizeof(buf);
-    if (lseek(fd, size - want, SEEK_SET) == (off_t)-1) { close(fd); return; }
     rd = 0;
     while (rd < want) {
-        ssize_t r = read(fd, buf + rd, (size_t)(want - rd));
+        ssize_t r = pread(fd, buf + rd, (size_t)(want - rd), size - want + rd);
         if (r < 0 && errno == EINTR) continue;
         if (r <= 0) break;
         rd += r;
@@ -79,7 +78,6 @@ static void audit_load_prev_hash(axiom_audit *audit)
     /* A tail not terminated by '\n' is a partial record: flag it so the
        next append terminates that line instead of merging into it. */
     if (rd > 0 && buf[rd-1] != '\n') audit->needs_newline = 1;
-    close(fd);
     if (rd <= 0) return;
 
     end = (size_t)rd;
@@ -100,7 +98,7 @@ static int audit_open_fd(const char *path)
 #ifdef AXIOM_USE_OPENAT2
     struct open_how how;
     memset(&how, 0, sizeof(how));
-    how.flags   = (uint64_t)(O_WRONLY|O_CREAT|O_APPEND|O_CLOEXEC);
+    how.flags   = (uint64_t)(O_RDWR|O_CREAT|O_APPEND|O_CLOEXEC);
     how.mode    = 0600;
     how.resolve = RESOLVE_NO_SYMLINKS;
     fd = (int)syscall(SYS_openat2, AT_FDCWD, path, &how, sizeof(how));
@@ -112,7 +110,7 @@ static int audit_open_fd(const char *path)
        RESOLVE_NO_SYMLINKS which rejects symlinks in every component. */
     axiom_log(LOG_WARN, "audit: openat2 unavailable, falling back to O_NOFOLLOW for %s\n", path);
 #endif
-    fd = open(path, O_WRONLY|O_CREAT|O_APPEND|O_NOFOLLOW|O_CLOEXEC, 0600);
+    fd = open(path, O_RDWR|O_CREAT|O_APPEND|O_NOFOLLOW|O_CLOEXEC, 0600);
     return fd;
 }
 
@@ -170,13 +168,21 @@ axiom_audit *axiom_audit_open(const char *path)
         }
     }
 
-    audit_load_prev_hash(audit);
-
     audit->fd = audit_open_fd(path);
     if (audit->fd < 0) {
         axiom_log(LOG_ERROR, "audit: cannot open %s: %s\n", path, strerror(errno));
         free(audit->path); free(audit); return NULL;
     }
+
+    /* Serialize writers for the handle's whole lifetime (released on
+       close): load-then-append must be atomic or concurrent runs with
+       the same basename would fork the hash chain. */
+    if (flock(audit->fd, LOCK_EX) < 0) {
+        axiom_log(LOG_ERROR, "audit: cannot lock %s: %s\n", path, strerror(errno));
+        close(audit->fd);
+        free(audit->path); free(audit); return NULL;
+    }
+    audit_load_prev_hash(audit, audit->fd);
 
     fchmod(audit->fd, 0600);
     audit->append_only = audit_set_append_only(audit->fd);
