@@ -105,6 +105,12 @@ static void do_mprotect_exec(void) {
 }
 static void do_ioctl_tcgets(void) { static char buf[128]; ioctl(STDOUT_FILENO, 0x802C542Au, buf); }
 static void do_ioctl_other(void) { static int v; ioctl(STDOUT_FILENO, 0x541B /*FIONREAD*/, &v); }
+static void do_close_range(void) { syscall(436 /*close_range*/, 99, 99, 0); }
+static void do_openat2(void) {
+    struct { unsigned long long flags, mode, resolve; } how;
+    memset(&how, 0, sizeof(how));
+    syscall(437 /*openat2*/, AT_FDCWD, "/dev/null", &how, sizeof(how));
+}
 static void do_prlimit64_high(void) {
     /* new_limit with zero low word but nonzero high word: a 32-bit-only
        NULL check lets this through (kernel then faults on dereference);
@@ -122,6 +128,8 @@ int main(void) {
     test_blocked("ptrace", do_ptrace);
     test_allowed("openat (via glibc open)", do_openat);
     test_blocked("getpid", do_getpid);
+    test_blocked("close_range", do_close_range);
+    test_blocked("openat2", do_openat2);
     test_allowed("mmap good flags (MAP_PRIVATE|MAP_ANONYMOUS, RW)", do_mmap_good);
     test_blocked("prlimit64 nonzero high word", do_prlimit64_high);
     test_allowed("write", do_write);
@@ -137,6 +145,8 @@ int main(void) {
     test_blocked("dynamic: socket still blocked", do_socket);
     test_blocked("dynamic: mmap MAP_SHARED anon", do_mmap_bad);
     test_blocked("dynamic: mmap SHARED|PRIVATE|ANON", do_mmap_shared_priv);
+    test_allowed("dynamic: close_range", do_close_range);
+    test_allowed("dynamic: openat2", do_openat2);
     printf("--- %d passed, %d failed ---\n", n_pass, n_fail);
     return n_fail > 0 ? 1 : 0;
 }

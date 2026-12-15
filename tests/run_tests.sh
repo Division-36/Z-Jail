@@ -174,5 +174,9 @@ test_ec "scenario 69: --timeout-sec=0 rejected" 1 --root="$D/roots/hello" --time
 test_ec "scenario 70: --as-mb out of range rejected" 1 --root="$D/roots/hello" --as-mb=99999 -- bin/hello_static
 test_ok_dyn "scenario 71: closefrom under --dynamic" "$D/roots/dynclosefrom" bin/payload_closefrom
 test_ok_dyn "scenario 72: openat2 under --dynamic" "$D/roots/dynopenat2" bin/payload_openat2
+rm -f "$SELF/../build/audits/payload_exit42.audit.json"
+( ulimit -f 0; (cd "$SELF/.." && timeout -k 2 20 "$Z" --root="$D/roots/exit42" --seccomp-enforce -- bin/payload_exit42 >/dev/null 2>/dev/null) ); e=$?
+chattr -a "$SELF/../build/audits/payload_exit42.audit.json" 2>/dev/null; rm -f "$SELF/../build/audits/payload_exit42.audit.json"
+if skip_if "$e" "scenario 73: audit write failure exits 1"; then :; elif [[ $e -eq 1 ]]; then pass "scenario 73: audit write failure exits 1"; else fail "scenario 73: audit write failure exits 1" "ec=$e (want 1)"; fi
 echo;echo "=== $P passed, $F failed, $S skipped ==="
 if [[ $F -gt 0 ]]; then exit $F; elif [[ $S -gt 0 ]]; then echo "refusing to pass with $S skipped scenarios (run as root)"; exit 2; else exit 0; fi
