@@ -6,21 +6,37 @@ extern char **environ;
 static int parse_args(int argc,char**argv,sandbox_config*cfg,char**self_hash_hex,int *quiet,int *no_audit)
 {
     int i,cmd_start=-1; *self_hash_hex=NULL; *quiet=0; *no_audit=0;
-    cfg->root_path=".";cfg->seccomp_enforce=0;cfg->timeout_sec=30;cfg->as_limit=256ULL*1024*1024;
+    cfg->root_path=NULL;cfg->seccomp_enforce=0;cfg->seccomp_dynamic=0;cfg->timeout_sec=30;cfg->as_limit=256ULL*1024*1024;
     for(i=1;i<argc;i++){
         if(strcmp(argv[i],"--")==0){cmd_start=i+1;break;}
-        if(strncmp(argv[i],"--root=",7)==0)cfg->root_path=argv[i]+7;
+        if(strncmp(argv[i],"--root=",7)==0){
+            if(argv[i][7]=='\0'){fprintf(stderr,"--root requires a non-empty value\n");return -1;}
+            cfg->root_path=argv[i]+7;
+        }
+        else if(strcmp(argv[i],"--root")==0){
+            if(i+1>=argc){fprintf(stderr,"--root requires a value\n");return -1;}
+            cfg->root_path=argv[++i];
+        }
         else if(strcmp(argv[i],"--seccomp-enforce")==0)cfg->seccomp_enforce=1;
-        else if(strncmp(argv[i],"--self-hash=",12)==0)*self_hash_hex=argv[i]+12;
+        else if(strcmp(argv[i],"--dynamic")==0){cfg->seccomp_dynamic=1;cfg->seccomp_enforce=1;}
+        else if(strncmp(argv[i],"--self-hash=",12)==0){
+            if(argv[i][12]=='\0'){fprintf(stderr,"--self-hash requires a non-empty value\n");return -1;}
+            *self_hash_hex=argv[i]+12;
+        }
+        else if(strcmp(argv[i],"--self-hash")==0){
+            if(i+1>=argc){fprintf(stderr,"--self-hash requires a value\n");return -1;}
+            *self_hash_hex=argv[++i];
+        }
         else if(strcmp(argv[i],"--quiet")==0)*quiet=1;
         else if(strcmp(argv[i],"--no-audit")==0)*no_audit=1;
         else if(strcmp(argv[i],"--verbose")==0)axiom_log_level=LOG_DEBUG;
-        else if(strcmp(argv[i],"--help")==0){printf("Usage: z_jail --root=<dir> [--seccomp-enforce] [--self-hash=<hex>] [--quiet] [--no-audit] [--verbose] -- <program> [args...]\n");exit(0);}
+        else if(strcmp(argv[i],"--help")==0){printf("Usage: z_jail --root=<dir> [--seccomp-enforce] [--dynamic] [--self-hash=<hex>] [--quiet] [--no-audit] [--verbose] -- <program> [args...]\n");exit(0);}
         else if(strcmp(argv[i],"--version")==0){printf("%s\n",ZJAIL_BUILD_ID);exit(0);}
         else if(argv[i][0]=='-'){fprintf(stderr,"unknown: %s\n",argv[i]);return -1;}
         else{cmd_start=i;break;}
     }
-    if(cmd_start<0||cmd_start>=argc){fprintf(stderr,"Usage: z_jail --root=<dir> -- <program> [args...]\n");return -1;}
+    if(cmd_start<0||cmd_start>=argc){fprintf(stderr,"Usage: z_jail --root=<dir> [--dynamic] -- <program> [args...]\n");return -1;}
+    if(!cfg->root_path||cfg->root_path[0]=='\0'){fprintf(stderr,"z_jail: --root=<dir> is required\n");return -1;}
     cfg->exec_path=argv[cmd_start];cfg->exec_argv=argv+cmd_start;cfg->exec_envp=environ;
     return 0;
 }
@@ -35,23 +51,60 @@ static const char*verdict_str(axiom_verdict v){
 static int do_self_hash(const char *hex){
     uint8_t expected[32],actual[32];
     if(!hex)return 0;
+    if(strlen(hex)!=64){fprintf(stderr,"bad hex: expected 64 hex chars\n");return -1;}
     if(axiom_hex_decode(hex,expected,32)<0){fprintf(stderr,"bad hex\n");return -1;}
     if(axiom_blake2b_file("/proc/self/exe",actual)<0){fprintf(stderr,"no hash\n");return -1;}
     if(memcmp(expected,actual,32)!=0){fprintf(stderr,"SELF-HASH MISMATCH\n");return -2;}
     axiom_log(LOG_INFO,"self-hash: OK\n");
     return 0;
 }
+/* Minimal JSON string escaping for values interpolated into the audit
+   record (executable/root paths are operator-controlled and may contain
+   quotes or backslashes). Output is always NUL-terminated and valid JSON
+   string content (possibly truncated for very long inputs). */
+static void json_escape(const char *in,char *out,size_t outsz){
+    size_t o=0; const unsigned char *p=(const unsigned char *)in;
+    if(outsz==0)return;
+    while(*p&&o+1<outsz){
+        unsigned char c=*p++;
+        char two[2]; const char *esc=NULL; char tmp[8];
+        switch(c){
+            case '"': esc="\\\""; break;
+            case '\\': esc="\\\\"; break;
+            case '\n': esc="\\n"; break;
+            case '\r': esc="\\r"; break;
+            case '\t': esc="\\t"; break;
+            default:
+                if(c<0x20){snprintf(tmp,sizeof(tmp),"\\u%04x",c);esc=tmp;}
+                else {out[o++]=(char)c;continue;}
+        }
+        two[0]=esc[0];two[1]=esc[1];
+        if(o+2>=outsz)break;
+        out[o++]=two[0];out[o++]=two[1];
+    }
+    out[o]='\0';
+}
 int main(int argc,char**argv){
     sandbox_config cfg;char*self_hash_hex=NULL;axiom_audit*audit=NULL;
     int pipe_fds[2];pid_t child_pid;int status;long long start_ns,end_ns;
     void*child_stack;axiom_verdict verdict;char audit_json[8192];
     uint8_t file_hash[32];char file_hash_hex[65];char audit_path[4096];
+    char target_path[4096];char exec_json[1024];char root_json[1024];int audit_len=-1;
     const char*exe_name;int quiet;int no_audit;
     if(parse_args(argc,argv,&cfg,&self_hash_hex,&quiet,&no_audit)<0)return 1;
     {int r=do_self_hash(self_hash_hex);if(r<0){return r==-2?3:2;}}
+    /* Fingerprint the target as it exists inside the jail (root/exec_path),
+       computed before clone so the guest cannot swap the file afterwards. */
+    {const char *ep=cfg.exec_path;while(*ep=='/')ep++;
+     if(snprintf(target_path,sizeof(target_path),"%s/%s",cfg.root_path,ep)<(int)sizeof(target_path)
+        && axiom_blake2b_file(target_path,file_hash)==0)axiom_hex_encode(file_hash,32,file_hash_hex);
+     else snprintf(file_hash_hex,sizeof(file_hash_hex),"unavailable");}
     exe_name=strrchr(cfg.exec_path,'/');exe_name=exe_name?exe_name+1:cfg.exec_path;
-    snprintf(audit_path,sizeof(audit_path),"build/audits/%s.audit.json",exe_name);
+    if(snprintf(audit_path,sizeof(audit_path),"build/audits/%s.audit.json",exe_name)>=(int)sizeof(audit_path)){
+        fprintf(stderr,"z_jail: audit path too long\n");return 1;}
     audit=no_audit?NULL:axiom_audit_open(audit_path);
+    if(!no_audit&&!audit){fprintf(stderr,"z_jail: cannot open audit log %s (use --no-audit to disable auditing)\n",audit_path);return 1;}
+    axiom_log(LOG_DEBUG,"parent: audit=%s fingerprint=%s\n",audit?audit_path:"(disabled)",file_hash_hex);
     if(pipe2(pipe_fds,O_CLOEXEC)<0){perror("pipe2");return 1;}
     cfg.report_fd=pipe_fds[1];
     child_stack=malloc(CHILD_STACK_SIZE);if(!child_stack){perror("malloc");return 1;}
@@ -60,27 +113,31 @@ int main(int argc,char**argv){
         CLONE_NEWNS|CLONE_NEWPID|CLONE_NEWNET|CLONE_NEWIPC|CLONE_NEWUTS|SIGCHLD,&cfg);
     if(child_pid<0){fprintf(stderr,"z_jail: namespace creation (clone) failed: %s (try running as root, or your kernel may lack CONFIG_*_NS)\n",strerror(errno));close(pipe_fds[0]);close(pipe_fds[1]);free(child_stack);return 125;}
     close(pipe_fds[1]);cfg.report_fd=-1;
-    {char ready=0;AXIOM_IGNORE_RESULT(read(pipe_fds[0],&ready,1));}close(pipe_fds[0]);
-    waitpid(child_pid,&status,0);free(child_stack);end_ns=axiom_epoch_ns();
+    {char ready=0;ssize_t r;do{r=read(pipe_fds[0],&ready,1);}while(r<0&&errno==EINTR);(void)r;}close(pipe_fds[0]);
+    status=0;while(waitpid(child_pid,&status,0)<0&&errno==EINTR)continue;free(child_stack);end_ns=axiom_epoch_ns();
     verdict=(WIFEXITED(status)&&WEXITSTATUS(status)==0)?AXIOM_VERDICT_DETERMINISTIC:AXIOM_VERDICT_REJECT;
-    if(axiom_blake2b_file(cfg.exec_path,file_hash)==0)axiom_hex_encode(file_hash,32,file_hash_hex);
-    else snprintf(file_hash_hex,sizeof(file_hash_hex),"unavailable");
     const char*prev_hash=audit?audit->prev_hash_hex:
         "0000000000000000000000000000000000000000000000000000000000000000";
-    snprintf(audit_json,sizeof(audit_json),
+    {const char *filter_name=!cfg.seccomp_enforce?"none":(cfg.seccomp_dynamic?"dynamic-v1":"whitelist-v1");
+     int wl_size=!cfg.seccomp_enforce?0:(cfg.seccomp_dynamic?axiom_whitelist_dynamic_size:axiom_whitelist_size);
+     int arg_size=!cfg.seccomp_enforce?0:(cfg.seccomp_dynamic?axiom_dynamic_arg_rules_size:axiom_arg_rules_size);
+    json_escape(cfg.exec_path,exec_json,sizeof(exec_json));
+    json_escape(cfg.root_path,root_json,sizeof(root_json));
+    audit_len=snprintf(audit_json,sizeof(audit_json),
         "{\"schema\":\"z-jail.audit/v1\",\"build_id\":\""ZJAIL_BUILD_ID"\""
         ",\"timestamp\":%lld,\"duration_ns\":%lld"
         ",\"executable\":\"%s\",\"verdict\":\"%s\",\"exit_code\":%d"
-        ",\"sandbox\":{\"seccomp_filter\":\"whitelist-v1\""
+        ",\"sandbox\":{\"seccomp_filter\":\"%s\""
         ",\"seccomp_whitelist_size\":%d,\"seccomp_arg_rules_size\":%d"
         ",\"namespaces\":[\"mount\",\"pid\",\"net\",\"ipc\",\"uts\"]"
         ",\"pivot_root\":\"%s\",\"no_new_privs\":true,\"capabilities_dropped\":true"
         "},\"content_fingerprint\":\"%s\",\"append_only\":%s,\"prev_hash\":\"%s\"}"
-        ,(long long)time(NULL),end_ns-start_ns,cfg.exec_path,verdict_str(verdict)
+        ,(long long)time(NULL),end_ns-start_ns,exec_json,verdict_str(verdict)
         ,WIFEXITED(status)?WEXITSTATUS(status):-WTERMSIG(status)
-        ,axiom_whitelist_size,axiom_arg_rules_size,cfg.root_path,file_hash_hex
-        ,(audit && audit->append_only) ? "true" : "false",prev_hash);
-    if(!quiet&&audit)axiom_audit_write(audit,"sessions",audit_json);
+        ,filter_name,wl_size,arg_size,root_json,file_hash_hex
+        ,(audit && audit->append_only) ? "true" : "false",prev_hash);}
+    if(audit_len<0||audit_len>=(int)sizeof(audit_json))axiom_log(LOG_ERROR,"audit: record too large, not written\n");
+    else if(!quiet&&audit)axiom_audit_write(audit,"sessions",audit_json);
     axiom_audit_close(audit);
     return WIFEXITED(status)?WEXITSTATUS(status):1;
 }

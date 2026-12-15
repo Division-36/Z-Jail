@@ -3,6 +3,7 @@
 typedef struct {
     int         report_fd;
     int         seccomp_enforce;
+    int         seccomp_dynamic;
     char       *root_path;
     char       *exec_path;
     char      **exec_argv;

@@ -2,6 +2,8 @@ CC := gcc
 CFLAGS := -O2 -g -fstack-protector-strong -D_FORTIFY_SOURCE=2
 CFLAGS += -fPIC -fno-strict-aliasing -Werror=implicit-function-declaration
 CFLAGS += -Wall -Wextra -std=gnu11 -I include
+ZJAIL_VERSION := $(shell cat VERSION)
+CFLAGS += -DZJAIL_VERSION='"$(ZJAIL_VERSION)"' -DZJAIL_BUILD_ID='"Z-Jail/$(ZJAIL_VERSION)"'
 # Statically linked so the sandbox binary is self-contained and dependency-free
 # (no libc/loader required on the target). Override at invocation if desired,
 # e.g.  make STATIC=0  to keep a PIE (ASLR-hardened) build instead.
@@ -17,17 +19,17 @@ SRC += src/audit.c src/sandbox.c src/z_jail.c
 OBJ := $(SRC:.c=.o)
 TARGET := z_jail
 
-.PHONY: all clean test build_id
+.PHONY: all clean test build_id install uninstall dist check help valgrind-check pre-commit-check
 all: $(TARGET)
 $(TARGET): $(OBJ)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
-%.o: %.c
+%.o: %.c Makefile VERSION
 	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
 -include $(SRC:.c=.d)
 clean:
 	rm -f $(OBJ) $(SRC:.c=.d) $(TARGET)
 build_id:
-	@printf "Build ID: Z-Jail/v1+dev\n"
+	@printf "Build ID: Z-Jail/$(ZJAIL_VERSION)\n"
 
 install: z_jail
 	mkdir -p $(DESTDIR)/usr/local/bin $(DESTDIR)/usr/local/share/man/man1
@@ -52,7 +54,7 @@ pre-commit-check:
 
 check: z_jail
 	@echo "Running smoke check..."
-	./z_jail --version 2>&1 | head -1
+	@out=$$(./z_jail --version); if [ "$$out" != "Z-Jail/$(ZJAIL_VERSION)" ]; then echo "version mismatch: got '$$out', want 'Z-Jail/$(ZJAIL_VERSION)'"; exit 1; fi
 	@echo "OK"
 
 test: z_jail
@@ -64,12 +66,12 @@ help:
 	@echo "  make          - build z_jail"
 	@echo "  make clean    - remove build artifacts"
 	@echo "  make check    - smoke test (--version)"
-	@echo "  make test     - run full test suite (18 scenarios)"
+	@echo "  make test     - run full test suite (64 scenarios)"
 	@echo "  make install  - install to \$$DESTDIR/usr/local"
 	@echo "  make dist     - create release tarball"
 	@echo "  make help     - show this message"
 
 valgrind-check: z_jail
-	valgrind --leak-check=full --error-exitcode=1 ./z_jail --version 2>&1 || echo "valgrind not available"
+	@if command -v valgrind >/dev/null 2>&1; then valgrind --leak-check=full --error-exitcode=1 ./z_jail --version; else echo "valgrind not available"; fi
 
 

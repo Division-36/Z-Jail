@@ -12,6 +12,8 @@ typedef struct {
      * commits to its predecessor so deletion, reordering or in-place edits
      * are detectable by an external verifier. */
     char      prev_hash_hex[65];
+    int       needs_newline; /* existing file ends without '\n': terminate
+                                the partial last line before appending */
 } axiom_audit;
 
 axiom_audit *axiom_audit_open(const char *path);

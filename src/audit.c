@@ -69,7 +69,16 @@ static void audit_load_prev_hash(axiom_audit *audit)
 
     want = (size < (off_t)sizeof(buf)) ? size : (off_t)sizeof(buf);
     if (lseek(fd, size - want, SEEK_SET) == (off_t)-1) { close(fd); return; }
-    rd = read(fd, buf, (size_t)want);
+    rd = 0;
+    while (rd < want) {
+        ssize_t r = read(fd, buf + rd, (size_t)(want - rd));
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) break;
+        rd += r;
+    }
+    /* A tail not terminated by '\n' is a partial record: flag it so the
+       next append terminates that line instead of merging into it. */
+    if (rd > 0 && buf[rd-1] != '\n') audit->needs_newline = 1;
     close(fd);
     if (rd <= 0) return;
 
@@ -98,7 +107,10 @@ static int audit_open_fd(const char *path)
     if (fd >= 0) return fd;
     if (errno != ENOSYS && errno != EINVAL && errno != EPERM)
         return -1;
-    /* Kernel/seccomp does not support openat2: fall back below. */
+    /* Kernel/seccomp does not support openat2: fall back below. NOTE the
+       fallback only guards the final component (O_NOFOLLOW), unlike
+       RESOLVE_NO_SYMLINKS which rejects symlinks in every component. */
+    axiom_log(LOG_WARN, "audit: openat2 unavailable, falling back to O_NOFOLLOW for %s\n", path);
 #endif
     fd = open(path, O_WRONLY|O_CREAT|O_APPEND|O_NOFOLLOW|O_CLOEXEC, 0600);
     return fd;
@@ -140,14 +152,31 @@ axiom_audit *axiom_audit_open(const char *path)
 
     slash = strrchr(path, '/');
     if (slash) {
+        /* Create every parent component (e.g. build/ then build/audits/)
+           so auditing also works from a fresh working directory. */
         char *dir = strndup(path, (size_t)(slash - path));
-        if (dir) { mkdir(dir, 0700); free(dir); }
+        if (dir) {
+            char *p;
+            for (p = dir; *p; p++) {
+                if (*p == '/' && p != dir) {
+                    *p = '\0';
+                    if (mkdir(dir, 0700) < 0 && errno != EEXIST) { /* log below via open */ }
+                    *p = '/';
+                }
+            }
+            if (mkdir(dir, 0700) < 0 && errno != EEXIST)
+                axiom_log(LOG_WARN, "audit: cannot create directory %s: %s\n", dir, strerror(errno));
+            free(dir);
+        }
     }
 
     audit_load_prev_hash(audit);
 
     audit->fd = audit_open_fd(path);
-    if (audit->fd < 0) { free(audit->path); free(audit); return NULL; }
+    if (audit->fd < 0) {
+        axiom_log(LOG_ERROR, "audit: cannot open %s: %s\n", path, strerror(errno));
+        free(audit->path); free(audit); return NULL;
+    }
 
     fchmod(audit->fd, 0600);
     audit->append_only = audit_set_append_only(audit->fd);
@@ -164,11 +193,23 @@ int axiom_audit_write(axiom_audit *audit, const char *table, const char *json)
     ssize_t w;
     (void)table;
 
-    n = snprintf(buf, sizeof(buf), "%s\n", json);
+    if (audit->needs_newline) {
+        n = snprintf(buf, sizeof(buf), "\n%s\n", json);
+    } else {
+        n = snprintf(buf, sizeof(buf), "%s\n", json);
+    }
     if (n < 0 || (size_t)n >= sizeof(buf)) return -1;
 
-    w = write(audit->fd, buf, (size_t)n);
-    if (w < 0 || (size_t)w != (size_t)n) return -1;
+    /* Write-all loop: a single write() may be partial or interrupted. */
+    {
+        size_t done = 0;
+        while (done < (size_t)n) {
+            w = write(audit->fd, buf + done, (size_t)n - done);
+            if (w < 0 && errno == EINTR) continue;
+            if (w <= 0) return -1;
+            done += (size_t)w;
+        }
+    }
 
     /* Persist the record before answering: an uncommitted write could be lost
      * to a power cut or crash, silently truncating the trail. fdatasync(2)
@@ -179,7 +220,13 @@ int axiom_audit_write(axiom_audit *audit, const char *table, const char *json)
      * record's JSON line, excluding the trailing newline. A verifier computes
      * the identical value, so any tampering with this line is detectable. */
     axiom_blake2b_init(&ctx);
-    axiom_blake2b_update(&ctx, buf, (size_t)n - 1);
+    if (audit->needs_newline) {
+        /* buf is "\n<json>\n": the record line is <json> only. */
+        axiom_blake2b_update(&ctx, buf + 1, (size_t)n - 2);
+        audit->needs_newline = 0;
+    } else {
+        axiom_blake2b_update(&ctx, buf, (size_t)n - 1);
+    }
     axiom_blake2b_final(&ctx, digest);
     axiom_hex_encode(digest, AXIOM_BLAKE2B_OUT_LEN, audit->prev_hash_hex);
     return 0;
