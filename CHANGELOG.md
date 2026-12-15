@@ -5,23 +5,22 @@
 ### Added
 - `--dynamic` seccomp profile (`dynamic-v1`) for dynamically linked
   targets; stage with `scripts/stage-dynamic.sh`.
-- 55 new scenarios (73 total) and unit tests for util/audit/emitter;
-  TLA+ models in `tests/formal/`, sanitizer-checked in CI.
-- Runtime limit flags `--timeout-sec` and `--as-mb` (bounded, validated);
-  default build is now static-PIE; release tarball ships a stripped binary.
+- Runtime limit flags `--timeout-sec` and `--as-mb` (bounded, validated),
+  recorded in audit records.
+- 56 new scenarios (74 total), unit tests for util/audit/emitter, and
+  TLA+ models in `tests/formal/`; sanitizer/analyzer/coverage checks in CI.
 
-### Fixed
-- `prlimit64` argument check now covers the full 64-bit value (landed on main
-  after v1.1.0; released with 1.2.0).
-- Version strings unified under the top-level `VERSION` file (1.2.0);
-  `make dist` now produces a correctly named tarball.
-- Child fd scrub now walks `/proc/self/fd` instead of a fixed 3..1023 loop.
-- Audit records report the actual filter (`whitelist-v1`/`dynamic-v1`/`none`)
-  and its real rule counts.
+### Updated
+- `prlimit64` argument check covers the full 64-bit value.
+- Version is sourced from the top-level `VERSION` file (1.2.0); the dist
+  tarball is named from it and ships a stripped static-PIE binary.
+- Child fd scrub scans `/proc/self/fd`; capability drop also clears
+  supplementary groups and the bounding set, with locked securebits.
+- Audit records report the active filter (`whitelist-v1`/`dynamic-v1`/
+  `none`) with its rule counts and applied limits. Writers are serialized
+  with `flock`; an enabled audit write failure exits 1.
+- Both dynamic `mmap` alternatives require `MAP_SHARED` clear.
 - Release workflow runs smoke + standalone tests before packaging.
-- Emitter filter-buffer leak; shared-mapping hole in the dynamic
-  profile's anonymous `mmap` alternative; concurrent audit writers could
-  fork the hash chain (now serialized with `flock`).
 
 ## [v1.1.0] - 2026-07-25
 

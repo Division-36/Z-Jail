@@ -333,7 +333,7 @@ make CC=clang CFLAGS="-O3 -march=native"   # custom compiler/flags
 ### Quick Test (no root)
 
 ```sh
-# seccomp filter logic (19 checks: 9 static profile + 10 dynamic profile)
+# seccomp filter logic (23 checks: 11 static profile + 12 dynamic profile)
 tests/build/seccomp_filter_test
 
 # BLAKE2b known-answer test
@@ -346,7 +346,7 @@ These don't need root and run in under 100 ms.
 
 ```sh
 make -C tests setup          # build payloads + test roots
-sudo bash tests/run_tests.sh # 73 scenarios (indexed 0-72)
+sudo bash tests/run_tests.sh # 74 scenarios (indexed 0-73)
 ```
 
 Requires root for namespace creation. The test suite covers:
@@ -354,7 +354,7 @@ Requires root for namespace creation. The test suite covers:
 | # | Scenario | Type | What it tests |
 |---|----------|------|---------------|
 | 0 | blake2b_regress | known-answer | BLAKE2b implementation correctness |
-| 1 | seccomp_filter | standalone BPF | 19 sub-checks: 9 static profile + 10 dynamic profile |
+| 1 | seccomp_filter | standalone BPF | 23 sub-checks: 11 static profile + 12 dynamic profile |
 | 2 | hello_static | ok | Basic static binary execution |
 | 3 | hello_dynamic | killed | Dynamic binary rejected under the default static whitelist (W^X blocks PROT_EXEC for ld.so) |
 | 4 | execve_replacement | ok | one policy-conformant execve at startup |
@@ -426,6 +426,7 @@ Requires root for namespace creation. The test suite covers:
 | 70 | --as-mb=99999 | exit 1 | Out-of-range limit rejected |
 | 71 | closefrom (--dynamic) | ok | close_range-based fd closing works |
 | 72 | openat2 (--dynamic) | ok | Modern openat2 path works |
+| 73 | audit write failure | exit 1 | Enabled audit that cannot be written surfaces as failure |
 
 ---
 
@@ -528,7 +529,7 @@ relative.
 - seccomp-BPF jump offset validation (fail closed on overflow)
 - `--no-audit` flag to disable audit file creation
 - `STATIC=1` build option for self-contained binary
-- 73 test scenarios (indexed 0-72) + 19 seccomp unit checks
+- 74 test scenarios (indexed 0-73) + 23 seccomp unit checks
 - `--dynamic` profile (`dynamic-v1`) for dynamically linked targets
 - man page, completions (bash, zsh, fish)
 - seccomp robustness benchmark
