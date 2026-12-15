@@ -3,7 +3,7 @@
   <h1>Z-Jail</h1>
   <p>
     Multi-layer sandbox for native code execution on Linux.<br/>
-    Seven ordered isolation layers — no external dependencies, ~81 KiB PIE binary.
+    Seven ordered isolation layers — no external dependencies, ~81 KiB static binary.
   </p>
   <img src="https://img.shields.io/badge/platform-Linux%205.4%2B-blue?style=flat-square"/>
   <img src="https://img.shields.io/badge/language-C99-lightgrey?style=flat-square"/>
@@ -211,8 +211,24 @@ Three argument-level rules preserve the policy's intent:
 - `prlimit64` restricted to `NULL` new-limit argument, checked full 64-bit (guest can read but not raise limits)
 
 The filter is verified independently by a standalone test
-(`tests/seccomp_filter_test.c`, 9/9 pass) that fork+execves test cases against
+(`tests/seccomp_filter_test.c`) that fork+execves test cases against
 a real `prctl(PR_SET_SECCOMP)` without needing root.
+
+**Dynamic targets (`--dynamic`, filter `dynamic-v1`).** The default profile
+rejects dynamically linked programs because `ld.so` must mmap ELF segments
+file-backed with `PROT_EXEC`. The opt-in `--dynamic` profile keeps the same
+syscall whitelist (plus a few informational calls: `getpid`, `getuid` family,
+`uname`, `getcwd`, `newfstatat`, `faccessat`, and `ioctl` restricted to
+`TCGETS`/`TCGETS2` for stdio `isatty` checks) and replaces the single `mmap`
+rule with two alternatives: anonymous mappings stay `PROT_EXEC`-free, while
+file-backed `MAP_PRIVATE` mappings may be executable (never `MAP_SHARED`,
+never anonymous, never `PROT_WRITE|PROT_EXEC` together). `mprotect` still
+cannot add `PROT_EXEC`, so writable memory can never become executable —
+executable memory only ever comes from a direct file mapping, which is
+exactly what a loader needs. Stage a target with
+`scripts/stage-dynamic.sh <binary> <root>` (copies the interpreter and
+`ldd`-resolved libraries into the root). Scope: single-threaded dynamically
+linked programs; threads remain bounded by `RLIMIT_NPROC=1`.
 
 ### Audit record
 After the child exits, the parent emits a JSON audit record conforming to a
@@ -235,19 +251,20 @@ truncated or overwritten in place. See [docs/AUDIT_SCHEMA.md](docs/AUDIT_SCHEMA.
 ## Usage
 
 ```text
-z_jail --root=<dir> [--seccomp-enforce] [--self-hash=<hex>]
-       [--quiet] [--verbose] -- <program> [args...]
+z_jail --root=<dir> [--seccomp-enforce] [--dynamic] [--self-hash=<hex>]
+       [--quiet] [--no-audit] [--verbose] -- <program> [args...]
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--root=<dir>` | Sandbox root directory (required) |
 | `--seccomp-enforce` | Enable seccomp-BPF syscall whitelist |
+| `--dynamic` | Enable the `dynamic-v1` profile (implies seccomp): runs dynamically linked targets; stage interpreter/libs with `scripts/stage-dynamic.sh` |
 | `--self-hash=<hex>` | Verify binary matches expected BLAKE2b-256 hash |
 | `--quiet` | Suppress audit output |
 | `--no-audit` | Disable audit file creation entirely |
 | `--verbose` | Enable debug logging |
-| `--version` | Show build ID (`Z-Jail/v1+dev`) |
+| `--version` | Show build ID (`Z-Jail/1.2.0`) |
 | `--help` | Show usage and exit |
 
 ### Examples
@@ -255,6 +272,10 @@ z_jail --root=<dir> [--seccomp-enforce] [--self-hash=<hex>]
 ```sh
 # Run a static binary with all protections
 sudo z_jail --root=./roots --seccomp-enforce -- bin/hello_static
+
+# Run a dynamically linked binary (stage ld.so + libraries into the root first)
+scripts/stage-dynamic.sh ./bin/hello_dynamic ./roots/dyn
+sudo z_jail --root=./roots/dyn --dynamic -- bin/hello_dynamic
 
 # Run with binary integrity verification
 sudo z_jail --root=./roots --seccomp-enforce \
@@ -295,11 +316,11 @@ sudo z_jail --root=./roots --no-audit -- bin/program
 ### Commands
 
 ```sh
-make              # build z_jail (~81 KiB unstripped PIE binary)
+make              # build z_jail (~81 KiB unstripped static binary)
 make install      # install to /usr/local/bin + man page
 make clean        # remove build artifacts
 make dist         # create release tarball
-make check        # smoke test (--version + --help)
+make check        # smoke test (asserts --version matches VERSION)
 ```
 
 The binary is built as a Position Independent Executable with `-fstack-protector-strong`, `-D_FORTIFY_SOURCE=2`, full RELRO, and `-z now`.
@@ -317,7 +338,7 @@ make CC=clang CFLAGS="-O3 -march=native"   # custom compiler/flags
 ### Quick Test (no root)
 
 ```sh
-# seccomp filter logic (9 tests)
+# seccomp filter logic (17 checks: 9 static profile + 8 dynamic profile)
 tests/build/seccomp_filter_test
 
 # BLAKE2b known-answer test
@@ -330,7 +351,7 @@ These don't need root and run in under 100 ms.
 
 ```sh
 make -C tests setup          # build payloads + test roots
-sudo bash tests/run_tests.sh # 18 scenarios (indexed 0\u201317)
+sudo bash tests/run_tests.sh # 64 scenarios (indexed 0-63)
 ```
 
 Requires root for namespace creation. The test suite covers:
@@ -338,9 +359,9 @@ Requires root for namespace creation. The test suite covers:
 | # | Scenario | Type | What it tests |
 |---|----------|------|---------------|
 | 0 | blake2b_regress | known-answer | BLAKE2b implementation correctness |
-| 1 | seccomp_filter | standalone BPF | 9 sub-tests of the BPF filter logic |
+| 1 | seccomp_filter | standalone BPF | 17 sub-checks: 9 static profile + 8 dynamic profile |
 | 2 | hello_static | ok | Basic static binary execution |
-| 3 | hello_dynamic | killed | Dynamic binary rejected (W^X blocks PROT_EXEC for ld.so) |
+| 3 | hello_dynamic | killed | Dynamic binary rejected under the default static whitelist (W^X blocks PROT_EXEC for ld.so) |
 | 4 | execve_replacement | ok | one policy-conformant execve at startup |
 | 5 | fd_inherited_read | ok | stdin/stdout inherited correctly |
 | 6 | mmap_bad_flags | killed | mmap with MAP_SHARED blocked |
@@ -355,6 +376,52 @@ Requires root for namespace creation. The test suite covers:
 | 15 | cpu_exhaust | killed | fork bomb bounded by RLIMIT_NPROC (not CPU) |
 | 16 | signal_parent | killed | Signal to parent blocked |
 | 17 | self_hash | ok | Binary integrity verification |
+| 18 | hello_dynamic (--dynamic) | ok | Dynamically linked binary runs under the dynamic-v1 profile (loader file mappings allowed, anonymous exec still banned) |
+| 19 | dynamic stdio /dev/null | ok | printf `isatty` ioctl path with character-device stdout |
+| 20 | mmap anon exec (--dynamic) | killed | Anonymous PROT_EXEC still banned in dynamic profile |
+| 21 | mprotect-to-exec (--dynamic) | killed | mprotect cannot add PROT_EXEC |
+| 22 | mmap file exec (--dynamic) | ok | File-backed private executable mapping allowed |
+| 23 | mmap file RWX (--dynamic) | killed | PROT_WRITE+PROT_EXEC together banned |
+| 24 | mmap file SHARED exec (--dynamic) | killed | MAP_SHARED banned |
+| 25 | fd scrub high fds | ok | Inherited fd 1500 closed before exec |
+| 26 | isolation | ok | Host files invisible, rootfs unwritable, no pivot residue |
+| 27 | env + argv | ok | Environment and arguments pass through exactly |
+| 28 | exit 42 | exit 42 | Exit-code propagation |
+| 29 | segfault | killed (signal) | Crash surfaces as REJECT with parent exit 1 |
+| 30 | RLIMIT_AS | ok (bounded) | 512 MiB mmap fails under the 256 MiB cap |
+| 31 | RLIMIT_NOFILE | ok (bounded) | Opens stop at the 16-fd cap |
+| 32 | privilege (no seccomp) | ok | Packet sockets/mount denied; caps, bounding set, groups empty; NNP set |
+| 33 | dynamic exec chain | ok | execve to a dynamic target under the same filter |
+| 34 | guest ids + cwd (--dynamic) | ok | nobody:nogroup identity, cwd = `/` |
+| 35 | audit hash-chain | ok | External prev_hash + fingerprint verification |
+| 36 | --version | ok | Matches the `VERSION` file exactly |
+| 37 | --help | ok | Lists `--dynamic` |
+| 38 | unknown flag | exit 1 | Fail-closed CLI parsing |
+| 39 | missing target | exit 1 | Fail-closed CLI parsing |
+| 40 | missing binary | exit 103 | execve failure mapping |
+| 41 | missing rootfs | exit 104 | pivot failure mapping |
+| 42 | self-hash mismatch | exit 3 | Integrity check enforced |
+| 43 | dynamic missing libs | exit 103 | Missing interpreter handled |
+| 44 | hello_static (--dynamic) | ok | Static target also fine under dynamic profile |
+| 45 | fd inherited (dynamic) | ok | stdin/stdout survive under dynamic profile |
+| 46 | memfd exec trick (--dynamic) | killed | memfd_create not in any profile |
+| 47 | mprotect RX-RW-RX chain (--dynamic) | killed | No path back to executable writable memory |
+| 48 | self-hash bad hex | exit 2 | Malformed hash rejected |
+| 49 | root is a file | exit 104 | Bad rootfs rejected |
+| 50 | non-executable target | exit 103 | Permission failure mapping |
+| 51 | exit 255 | exit 255 | Exit-code propagation at the boundary |
+| 52 | dynamic missing libc | exit 127 | Loader error path (writev) under dynamic profile |
+| 53 | audit symlink | refused | Pre-planted symlink rejected fail-closed; victim intact |
+| 54 | fingerprint cwd | ok | Fingerprint correct from an unrelated working directory |
+| 55 | audit JSON escape | ok | Quote in filename still yields valid JSON |
+| 56 | stdin token echo | ok | Byte-exact stdin-to-stdout transfer |
+| 57 | --root space form | ok | `--root <dir>` accepted |
+| 58 | --root= empty | exit 1 | Empty value rejected |
+| 59 | missing --root | exit 1 | Root directory is required |
+| 60 | readdir (--dynamic) | ok | Directory listing via getdents64 |
+| 61 | C++ static local (--dynamic) | ok | iostream + function-local static (futex guard) |
+| 62 | dlopen libm (--dynamic) | ok | Runtime-loadable libraries with staged deps |
+| 63 | pthread_create (--dynamic) | killed | Threads are outside the dynamic profile scope (clone banned) |
 
 ---
 
@@ -420,7 +487,7 @@ relative.
 ### Assumptions
 - Host kernel is unmodified Linux ≥ 5.4
 - `clone(CLONE_NEWNS|CLONE_NEWPID|...)` succeeds (requires `CAP_SYS_ADMIN`)
-- Target binary must be statically linked (dynamic binaries are rejected by W^X even if libraries are staged in `--root`)
+- Target binary is statically linked by default; dynamically linked targets run only under the opt-in `--dynamic` profile (stage interpreter/libraries into `--root` first). Even then, anonymous executable memory and `mprotect`-to-exec are banned; only direct file-backed private mappings may be executable
 - `--self-hash=<hex>` is configured in production deployments
 
 ---
@@ -457,7 +524,8 @@ relative.
 - seccomp-BPF jump offset validation (fail closed on overflow)
 - `--no-audit` flag to disable audit file creation
 - `STATIC=1` build option for self-contained binary
-- 18 test scenarios (indexed 0\u201317) + 9 seccomp unit checks
+- 64 test scenarios (indexed 0-63) + 17 seccomp unit checks
+- `--dynamic` profile (`dynamic-v1`) for dynamically linked targets
 - man page, completions (bash, zsh, fish)
 - seccomp robustness benchmark
 

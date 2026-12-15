@@ -12,7 +12,7 @@
 make              # build z_jail (~81 KiB unstripped, static by default)
 make clean        # remove build artifacts
 make check        # smoke test (runs --version)
-make test         # run full test suite (18 scenarios, needs root)
+make test         # run full test suite (64 scenarios, needs root)
 make install      # install to $DESTDIR/usr/local/bin + man page
 make uninstall    # remove installed files
 make dist         # create release tarball in _dist/
@@ -34,7 +34,7 @@ make CFLAGS="-O3 -march=native"  # custom flags
 
 ```sh
 make -C tests setup          # build test payloads and root filesystems
-sudo bash tests/run_tests.sh  # 18 scenarios (needs root for namespaces)
+sudo bash tests/run_tests.sh  # 64 scenarios (needs root for namespaces)
 ```
 
 Or simply:

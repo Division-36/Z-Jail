@@ -7,6 +7,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
+    - run: make check
+    - run: make -C tests setup && ./tests/build/seccomp_filter_test && ./tests/build/blake2b_known > /dev/null
     - run: make dist
     - uses: softprops/action-gh-release@v1
       with:

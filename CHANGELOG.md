@@ -1,5 +1,25 @@
 # Changelog
 
+## [Unreleased] - heading for 1.2.0
+
+### Added
+- `--dynamic` seccomp profile (`dynamic-v1`): dynamically linked targets run
+  under seccomp. File-backed private ELF mappings may be executable;
+  anonymous executable memory and `mprotect`-to-exec remain banned (W^X
+  preserved). Stage targets with `scripts/stage-dynamic.sh`.
+- Scenario 18 (dynamic hello under `--dynamic`) and 8 dynamic-profile checks
+  in the standalone seccomp test (17 checks total).
+
+### Fixed
+- `prlimit64` argument check now covers the full 64-bit value (landed on main
+  after v1.1.0; released with 1.2.0).
+- Version strings unified under the top-level `VERSION` file (1.2.0);
+  `make dist` now produces a correctly named tarball.
+- Child fd scrub now walks `/proc/self/fd` instead of a fixed 3..1023 loop.
+- Audit records report the actual filter (`whitelist-v1`/`dynamic-v1`/`none`)
+  and its real rule counts.
+- Release workflow runs smoke + standalone tests before packaging.
+
 ## [v1.1.0] - 2026-07-25
 
 ### Security

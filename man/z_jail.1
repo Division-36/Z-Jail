@@ -1,15 +1,16 @@
-.TH Z_JAIL 1 "2026-07-25" "Z-Jail/v1.1.0" "User Commands"
+.TH Z_JAIL 1 "2026-12-14" "Z-Jail/1.2.0" "User Commands"
 .SH NAME
 z_jail \- multi-layer sandbox for native code execution
 .SH SYNOPSIS
 .B z_jail
-\fB\-\-root\fR=\fIpath\fR [\fB\-\-seccomp\-enforce\fR] [\fB\-\-self\-hash=\fIhex\fR]
+\fB\-\-root\fR=\fIpath\fR [\fB\-\-seccomp\-enforce\fR] [\fB\-\-dynamic\fR] [\fB\-\-self\-hash=\fIhex\fR]
 [\fB\-\-quiet\fR] [\fB\-\-no\-audit\fR] [\fB\-\-verbose\fR] \fB\-\-\fR \fIprogram\fR [\fIargs...\fR]
 .SH DESCRIPTION
 Z-Jail applies 7 defence-in-depth layers.
 .SH OPTIONS
 \fB\-\-root\fR=\fIpath\fR       sandbox root filesystem
 \fB\-\-seccomp\-enforce\fR     enable seccomp-BPF whitelist
+\fB\-\-dynamic\fR             dynamic-v1 profile for dynamically linked targets (implies seccomp)
 \fB\-\-self\-hash=\fIhex\fR     verify binary integrity
 \fB\-\-quiet\fR               suppress audit output
 \fB\-\-no\-audit\fR            disable audit file creation
