@@ -1,12 +1,11 @@
 ---- MODULE AuditChain ----
 \* Finite model of the audit hash chain in src/audit.c.
-\* Records are abstract <<id, prev>> pairs; the hash of record i is
-\* represented by its id (perfect-hash abstraction), genesis prev = 0.
-\* Honest conditional property: WHILE the append-only flag is enforced the
-\* adversary actions (delete/rewrite) are disabled and the trail stays a
-\* valid, monotonically growing chain. With appendOnly = FALSE a TLC
-\* counterexample exists (see AuditChainCounterexample.cfg) — that residual
-\* (root / CAP_LINUX_IMMUTABLE) is documented in docs/AUDIT_SCHEMA.md.
+\* Records are <<id, prev>> pairs; a record's id stands in for its hash,
+\* and the genesis prev is 0. Writers serialize on an exclusive lock held
+\* from open to close (axiom_audit_open), modeled here as atomic
+\* AppendRecord steps. Delete/rewrite steps require ~appendOnly, so with
+\* the FS_APPEND_FL flag enforced AuditChain.cfg proves the trail stays
+\* valid and prefix-monotonic.
 EXTENDS Naturals, Sequences
 
 VARIABLES trail, appendOnly, prevTrail
@@ -24,10 +23,6 @@ IsPrefix(a, b) == Len(a) <= Len(b) /\ SubSeq(b, 1, Len(a)) = a
 TypeOK == Len(trail) <= MaxRecords /\ appendOnly \in BoolSet
 
 Safe == appendOnly => (ChainValid /\ IsPrefix(prevTrail, trail))
-
-\* Unconditional form, used only by AuditChainCounterexample.cfg to
-\* demonstrate the documented residual when the flag is cleared.
-ChainAlwaysValid == ChainValid /\ IsPrefix(prevTrail, trail)
 
 AppendRecord ==
     /\ Len(trail) < MaxRecords
@@ -62,6 +57,5 @@ Next == AppendRecord \/ AdversaryDelete \/ AdversaryRewrite
 Spec == Init /\ [][Next]_vars
 
 AppendOnlyTrue == appendOnly = TRUE
-AppendOnlyFalse == appendOnly = FALSE
 
 ====

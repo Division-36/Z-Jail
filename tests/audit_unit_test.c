@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/wait.h>
 #include "../include/z_jail.h"
 
 static int n_pass, n_fail;
@@ -133,6 +134,65 @@ int main(void){
 		snprintf(cmd, sizeof(cmd), "rm -f '%s'", linkp);
 		if(system(cmd) != 0){ /* best effort */ }
 	}
+
+	/* 5. concurrent writers serialize: the child holds the audit lock
+	   across two writes (sleeping in between); the parent's open must
+	   block until the child closes, then anchor to the child's last
+	   record — otherwise the chain would fork. */
+	snprintf(path, sizeof(path), "%s/concurrent.json", dir);
+	fflush(stdout);
+	{
+		pid_t pid = fork();
+		check("fork concurrent writer", pid >= 0);
+		if(pid == 0){
+			axiom_audit *ca = axiom_audit_open(path);
+			char rec[256];
+			if(!ca) _exit(2);
+			snprintf(rec, sizeof(rec), "{\"c\":1,\"prev\":\"%s\"}", ca->prev_hash_hex);
+			if(axiom_audit_write(ca, "t", rec) != 0) _exit(3);
+			usleep(300000); /* hold the lock across the gap */
+			snprintf(rec, sizeof(rec), "{\"c\":2,\"prev\":\"%s\"}", ca->prev_hash_hex);
+			if(axiom_audit_write(ca, "t", rec) != 0) _exit(4);
+			axiom_audit_close(ca);
+			_exit(0);
+		}
+		if(pid > 0){
+			int st = 0;
+			axiom_audit *pa;
+			usleep(100000); /* child has opened, written c1, and holds the lock */
+			pa = axiom_audit_open(path); /* must block until child closes */
+			check("parent open after child lock", pa != NULL);
+			if(pa){
+				char rec[256];
+				snprintf(rec, sizeof(rec), "{\"c\":3,\"prev\":\"%s\"}", pa->prev_hash_hex);
+				check("parent write record 3", axiom_audit_write(pa, "t", rec) == 0);
+				axiom_audit_close(pa);
+			}
+			check("child writer exited 0", waitpid(pid, &st, 0) > 0
+				&& WIFEXITED(st) && WEXITSTATUS(st) == 0);
+			n = read_lines(path, lines, 4);
+			check("three concurrent records serialized", n == 3);
+			if(n == 3){
+				int chain_ok = 1, i;
+				char expect_prev[65];
+				memcpy(expect_prev,
+					"0000000000000000000000000000000000000000000000000000000000000000", 65);
+				for(i = 0; i < 3; i++){
+					if(extract_prev(lines[i], prev) != 0 || strcmp(prev, expect_prev) != 0)
+						chain_ok = 0;
+					{
+						axiom_blake2b_ctx ctx;
+						axiom_blake2b_init(&ctx);
+						axiom_blake2b_update(&ctx, lines[i], strlen(lines[i]));
+						axiom_blake2b_final(&ctx, digest);
+						axiom_hex_encode(digest, 32, expect_prev);
+					}
+				}
+				check("concurrent chain links sequentially", chain_ok);
+			}
+		}
+	}
+	cleanup_file(path);
 
 	snprintf(cmd, sizeof(cmd), "chattr -a '%s/a/b/audit.json' '%s/partial.json' 2>/dev/null; rm -rf '%s'", dir, dir, dir);
 	if(system(cmd) != 0){ /* best effort */ }
