@@ -63,9 +63,9 @@ int main(void){
 	printf("=== Seccomp Emitter Test ===\n");
 	check("static size == 24", axiom_whitelist_size == 24);
 	metrics(0, 24, 87);
-	check("dynamic size == 39", axiom_whitelist_dynamic_size == 39);
+	check("dynamic size == 41", axiom_whitelist_dynamic_size == 41);
 	check("dynamic arg rules == 12", axiom_dynamic_arg_rules_size == 12);
-	metrics(1, 39, 0);
+	metrics(1, 41, 0);
 	printf("--- %d passed, %d failed ---\n", n_pass, n_fail);
 	free(g_copy);
 	return n_fail > 0 ? 1 : 0;

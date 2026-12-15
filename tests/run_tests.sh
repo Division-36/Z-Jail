@@ -168,5 +168,11 @@ test_killed_dyn "scenario 63: pthread_create beyond dynamic scope" "$D/roots/dyn
 test_unit "scenario 64: util unit tests" util_unit_test
 test_unit "scenario 65: audit unit tests" audit_unit_test
 test_unit "scenario 66: seccomp emitter structure" seccomp_emitter_test
+test_ec "scenario 67: --timeout-sec=1 stops spinner (1)" 1 --root="$D/roots/spin" --seccomp-enforce --timeout-sec=1 -- bin/payload_spin
+test_ec "scenario 68: --as-mb=64 bounds allocation" 0 --root="$D/roots/allocfail" --seccomp-enforce --as-mb=64 -- bin/payload_alloc_fail
+test_ec "scenario 69: --timeout-sec=0 rejected" 1 --root="$D/roots/hello" --timeout-sec=0 -- bin/hello_static
+test_ec "scenario 70: --as-mb out of range rejected" 1 --root="$D/roots/hello" --as-mb=99999 -- bin/hello_static
+test_ok_dyn "scenario 71: closefrom under --dynamic" "$D/roots/dynclosefrom" bin/payload_closefrom
+test_ok_dyn "scenario 72: openat2 under --dynamic" "$D/roots/dynopenat2" bin/payload_openat2
 echo;echo "=== $P passed, $F failed, $S skipped ==="
 if [[ $F -gt 0 ]]; then exit $F; elif [[ $S -gt 0 ]]; then echo "refusing to pass with $S skipped scenarios (run as root)"; exit 2; else exit 0; fi

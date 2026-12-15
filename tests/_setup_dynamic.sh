@@ -16,6 +16,8 @@ setup_root dynchain hello_dynamic
 setup_root dyn_nolibc hello_dynamic
 find "$SELF/build/roots/dyn_nolibc" -name 'libc.so.6' -delete
 setup_root dynreaddir payload_readdir
+setup_root dynclosefrom payload_closefrom
+setup_root dynopenat2 payload_openat2
 setup_root dyncpp payload_cpp
 setup_root dynthread payload_pthread
 setup_root dyndlopen payload_dlopen
