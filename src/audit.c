@@ -226,9 +226,13 @@ int axiom_audit_write(axiom_audit *audit, const char *table, const char *json)
     /* Persist the record before answering: an uncommitted write could be lost
      * to a power cut or crash, silently truncating the trail. fdatasync(2)
      * flushes file data only (no metadata churn), keeping the hot path cheap. */
-    if (fdatasync(audit->fd) != 0) {
-        axiom_log(LOG_ERROR, "audit: fdatasync failed: %s\n", strerror(errno));
-        return -1;
+    {
+        int sr;
+        do { sr = fdatasync(audit->fd); } while (sr < 0 && errno == EINTR);
+        if (sr != 0) {
+            axiom_log(LOG_ERROR, "audit: fdatasync failed: %s\n", strerror(errno));
+            return -1;
+        }
     }
 
     /* Advance the chain: the anchor for the NEXT record is the digest of this

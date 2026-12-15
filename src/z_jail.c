@@ -117,8 +117,11 @@ int main(int argc,char**argv){
     int pipe_fds[2];pid_t child_pid;int status;long long start_ns,end_ns;
     void*child_stack;axiom_verdict verdict;char audit_json[8192];
     uint8_t file_hash[32];char file_hash_hex[65];char audit_path[4096];
-    char target_path[4096];char exec_json[1024];char root_json[1024];int audit_len=-1;
+    char target_path[4096];char exec_json[1024];char root_json[1024];int audit_len=-1;int audit_failed=0;
     const char*exe_name;int quiet;int no_audit;
+    /* A file-size limit must surface as a clean audit-write failure
+       below, not as SIGXFSZ killing the parent mid-record. */
+    signal(SIGXFSZ, SIG_IGN);
     if(parse_args(argc,argv,&cfg,&self_hash_hex,&quiet,&no_audit)<0)return 1;
     {int r=do_self_hash(self_hash_hex);if(r<0){return r==-2?3:2;}}
     /* Fingerprint the target as it exists inside the jail (root/exec_path),
@@ -165,8 +168,11 @@ int main(int argc,char**argv){
         ,WIFEXITED(status)?WEXITSTATUS(status):-WTERMSIG(status)
         ,filter_name,wl_size,arg_size,cfg.timeout_sec,cfg.as_limit/(1024ULL*1024ULL),root_json,file_hash_hex
         ,(audit && audit->append_only) ? "true" : "false",prev_hash);}
-    if(audit_len<0||audit_len>=(int)sizeof(audit_json))axiom_log(LOG_ERROR,"audit: record too large, not written\n");
-    else if(!quiet&&audit&&axiom_audit_write(audit,"sessions",audit_json)<0)axiom_log(LOG_ERROR,"parent: audit write failed\n");
+    if(audit_len<0||audit_len>=(int)sizeof(audit_json)){axiom_log(LOG_ERROR,"audit: record too large, not written\n");audit_failed=1;}
+    else if(!quiet&&audit&&axiom_audit_write(audit,"sessions",audit_json)<0){axiom_log(LOG_ERROR,"parent: audit write failed\n");audit_failed=1;}
     axiom_audit_close(audit);
+    /* An enabled-but-unwritten audit record is an operator-visible
+       failure: exit 1 instead of the child's code (unless --no-audit). */
+    if(audit_failed)return 1;
     return WIFEXITED(status)?WEXITSTATUS(status):1;
 }
