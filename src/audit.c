@@ -204,7 +204,10 @@ int axiom_audit_write(axiom_audit *audit, const char *table, const char *json)
     } else {
         n = snprintf(buf, sizeof(buf), "%s\n", json);
     }
-    if (n < 0 || (size_t)n >= sizeof(buf)) return -1;
+    if (n < 0 || (size_t)n >= sizeof(buf)) {
+        axiom_log(LOG_ERROR, "audit: record too large, not written\n");
+        return -1;
+    }
 
     /* Write-all loop: a single write() may be partial or interrupted. */
     {
@@ -212,7 +215,10 @@ int axiom_audit_write(axiom_audit *audit, const char *table, const char *json)
         while (done < (size_t)n) {
             w = write(audit->fd, buf + done, (size_t)n - done);
             if (w < 0 && errno == EINTR) continue;
-            if (w <= 0) return -1;
+            if (w <= 0) {
+                axiom_log(LOG_ERROR, "audit: write failed: %s\n", strerror(errno));
+                return -1;
+            }
             done += (size_t)w;
         }
     }
@@ -220,7 +226,10 @@ int axiom_audit_write(axiom_audit *audit, const char *table, const char *json)
     /* Persist the record before answering: an uncommitted write could be lost
      * to a power cut or crash, silently truncating the trail. fdatasync(2)
      * flushes file data only (no metadata churn), keeping the hot path cheap. */
-    if (fdatasync(audit->fd) != 0) return -1;
+    if (fdatasync(audit->fd) != 0) {
+        axiom_log(LOG_ERROR, "audit: fdatasync failed: %s\n", strerror(errno));
+        return -1;
+    }
 
     /* Advance the chain: the anchor for the NEXT record is the digest of this
      * record's JSON line, excluding the trailing newline. A verifier computes

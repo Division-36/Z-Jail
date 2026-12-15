@@ -4,12 +4,11 @@ CFLAGS += -fPIC -fno-strict-aliasing -Werror=implicit-function-declaration
 CFLAGS += -Wall -Wextra -std=gnu11 -I include
 ZJAIL_VERSION := $(shell cat VERSION)
 CFLAGS += -DZJAIL_VERSION='"$(ZJAIL_VERSION)"' -DZJAIL_BUILD_ID='"Z-Jail/$(ZJAIL_VERSION)"'
-# Statically linked so the sandbox binary is self-contained and dependency-free
-# (no libc/loader required on the target). Override at invocation if desired,
-# e.g.  make STATIC=0  to keep a PIE (ASLR-hardened) build instead.
+# Static-PIE by default: self-contained (no libc/loader on the target) and
+# ASLR-relocated. Override with make STATIC=0 for a dynamic PIE build.
 STATIC ?= 1
 ifeq ($(STATIC),1)
-LDFLAGS := -Wl,-z,now -Wl,-z,relro -static
+LDFLAGS := -Wl,-z,now -Wl,-z,relro -static-pie
 else
 LDFLAGS := -Wl,-z,now -Wl,-z,relro -pie
 endif
@@ -43,6 +42,7 @@ uninstall:
 dist: z_jail
 	mkdir -p _dist
 	cp z_jail README.md LICENSE _dist/
+	strip _dist/z_jail
 	cp -r man completions _dist/
 	tar czf _dist/z-jail-$(ZJAIL_VERSION).tar.gz -C _dist z_jail README.md LICENSE man completions
 
@@ -66,7 +66,7 @@ help:
 	@echo "  make          - build z_jail"
 	@echo "  make clean    - remove build artifacts"
 	@echo "  make check    - smoke test (--version)"
-	@echo "  make test     - run full test suite (67 scenarios)"
+	@echo "  make test     - run full test suite (73 scenarios)"
 	@echo "  make install  - install to \$$DESTDIR/usr/local"
 	@echo "  make dist     - create release tarball"
 	@echo "  make help     - show this message"

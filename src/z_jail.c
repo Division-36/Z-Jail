@@ -3,6 +3,14 @@
 extern char **environ;
 #define CHILD_STACK_SIZE (1024*1024)
 
+static int parse_bounded(const char *s,unsigned long long lo,unsigned long long hi,unsigned long long *out){
+    char *end=NULL; unsigned long long v;
+    if(!s||!*s)return -1;
+    errno=0; v=strtoull(s,&end,10);
+    if(errno||end==s||*end!='\0'||v<lo||v>hi)return -1;
+    *out=v; return 0;
+}
+
 static int parse_args(int argc,char**argv,sandbox_config*cfg,char**self_hash_hex,int *quiet,int *no_audit)
 {
     int i,cmd_start=-1; *self_hash_hex=NULL; *quiet=0; *no_audit=0;
@@ -27,10 +35,30 @@ static int parse_args(int argc,char**argv,sandbox_config*cfg,char**self_hash_hex
             if(i+1>=argc){fprintf(stderr,"--self-hash requires a value\n");return -1;}
             *self_hash_hex=argv[++i];
         }
+        else if(strncmp(argv[i],"--timeout-sec=",14)==0){
+            unsigned long long v;
+            if(parse_bounded(argv[i]+14,1,3600,&v)<0){fprintf(stderr,"--timeout-sec: invalid value (want 1..3600)\n");return -1;}
+            cfg->timeout_sec=(int)v;
+        }
+        else if(strcmp(argv[i],"--timeout-sec")==0){
+            unsigned long long v;
+            if(i+1>=argc||parse_bounded(argv[++i],1,3600,&v)<0){fprintf(stderr,"--timeout-sec: invalid value (want 1..3600)\n");return -1;}
+            cfg->timeout_sec=(int)v;
+        }
+        else if(strncmp(argv[i],"--as-mb=",8)==0){
+            unsigned long long v;
+            if(parse_bounded(argv[i]+8,16,8192,&v)<0){fprintf(stderr,"--as-mb: invalid value (want 16..8192)\n");return -1;}
+            cfg->as_limit=v*1024ULL*1024ULL;
+        }
+        else if(strcmp(argv[i],"--as-mb")==0){
+            unsigned long long v;
+            if(i+1>=argc||parse_bounded(argv[++i],16,8192,&v)<0){fprintf(stderr,"--as-mb: invalid value (want 16..8192)\n");return -1;}
+            cfg->as_limit=v*1024ULL*1024ULL;
+        }
         else if(strcmp(argv[i],"--quiet")==0)*quiet=1;
         else if(strcmp(argv[i],"--no-audit")==0)*no_audit=1;
         else if(strcmp(argv[i],"--verbose")==0)axiom_log_level=LOG_DEBUG;
-        else if(strcmp(argv[i],"--help")==0){printf("Usage: z_jail --root=<dir> [--seccomp-enforce] [--dynamic] [--self-hash=<hex>] [--quiet] [--no-audit] [--verbose] -- <program> [args...]\n");exit(0);}
+        else if(strcmp(argv[i],"--help")==0){printf("Usage: z_jail --root=<dir> [--seccomp-enforce] [--dynamic] [--timeout-sec=<s>] [--as-mb=<mb>] [--self-hash=<hex>] [--quiet] [--no-audit] [--verbose] -- <program> [args...]\n");exit(0);}
         else if(strcmp(argv[i],"--version")==0){printf("%s\n",ZJAIL_BUILD_ID);exit(0);}
         else if(argv[i][0]=='-'){fprintf(stderr,"unknown: %s\n",argv[i]);return -1;}
         else{cmd_start=i;break;}
@@ -129,15 +157,16 @@ int main(int argc,char**argv){
         ",\"executable\":\"%s\",\"verdict\":\"%s\",\"exit_code\":%d"
         ",\"sandbox\":{\"seccomp_filter\":\"%s\""
         ",\"seccomp_whitelist_size\":%d,\"seccomp_arg_rules_size\":%d"
+        ",\"timeout_sec\":%d,\"as_limit_mb\":%llu"
         ",\"namespaces\":[\"mount\",\"pid\",\"net\",\"ipc\",\"uts\"]"
         ",\"pivot_root\":\"%s\",\"no_new_privs\":true,\"capabilities_dropped\":true"
         "},\"content_fingerprint\":\"%s\",\"append_only\":%s,\"prev_hash\":\"%s\"}"
         ,(long long)time(NULL),end_ns-start_ns,exec_json,verdict_str(verdict)
         ,WIFEXITED(status)?WEXITSTATUS(status):-WTERMSIG(status)
-        ,filter_name,wl_size,arg_size,root_json,file_hash_hex
+        ,filter_name,wl_size,arg_size,cfg.timeout_sec,cfg.as_limit/(1024ULL*1024ULL),root_json,file_hash_hex
         ,(audit && audit->append_only) ? "true" : "false",prev_hash);}
     if(audit_len<0||audit_len>=(int)sizeof(audit_json))axiom_log(LOG_ERROR,"audit: record too large, not written\n");
-    else if(!quiet&&audit)axiom_audit_write(audit,"sessions",audit_json);
+    else if(!quiet&&audit&&axiom_audit_write(audit,"sessions",audit_json)<0)axiom_log(LOG_ERROR,"parent: audit write failed\n");
     axiom_audit_close(audit);
     return WIFEXITED(status)?WEXITSTATUS(status):1;
 }

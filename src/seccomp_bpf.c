@@ -123,6 +123,8 @@ seccomp_rule axiom_whitelist_dynamic[] = {
     {.nr = 20,  .arch = AUDIT_ARCH_X86_64, .arg_count = 0}, /* writev: loader error paths */
     {.nr = 202, .arch = AUDIT_ARCH_X86_64, .arg_count = 0}, /* futex: libc/C++ guards */
     {.nr = 217, .arch = AUDIT_ARCH_X86_64, .arg_count = 0}, /* getdents64: readdir */
+    {.nr = 436, .arch = AUDIT_ARCH_X86_64, .arg_count = 0}, /* close_range: closefrom */
+    {.nr = 437, .arch = AUDIT_ARCH_X86_64, .arg_count = 0}, /* openat2: modern open paths */
     /* ioctl restricted to terminal queries glibc stdio issues for
        isatty(): TCGETS (0x5401) and TCGETS2 (0x802C542A) */
     {.nr = 16,  .arch = AUDIT_ARCH_X86_64, .arg_count = 1,
