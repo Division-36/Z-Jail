@@ -74,9 +74,10 @@ seccomp_rule axiom_whitelist_dynamic[] = {
     {.nr = 3,   .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
     {.nr = 8,   .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
     {.nr = 12,  .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
-    {.nr = 9,   .arch = AUDIT_ARCH_X86_64, .arg_count = 2,
+    {.nr = 9,   .arch = AUDIT_ARCH_X86_64, .arg_count = 3,
      .arg_rules = {
         {.nr=9, .arch=AUDIT_ARCH_X86_64, .arg_idx=3, .value=0x22, .mask=0x22},
+        {.nr=9, .arch=AUDIT_ARCH_X86_64, .arg_idx=3, .value=0x0, .mask=0x1},
         {.nr=9, .arch=AUDIT_ARCH_X86_64, .arg_idx=2, .value=0x0, .mask=0x4},
      }},
     {.nr = 9,   .arch = AUDIT_ARCH_X86_64, .arg_count = 5,
@@ -134,7 +135,7 @@ seccomp_rule axiom_whitelist_dynamic[] = {
      }},
 };
 int axiom_whitelist_dynamic_size = (int)(sizeof(axiom_whitelist_dynamic)/sizeof(axiom_whitelist_dynamic[0]));
-int axiom_dynamic_arg_rules_size = 2 + 5 + 1 + 1 + 1 + 1;
+int axiom_dynamic_arg_rules_size = 3 + 5 + 1 + 1 + 1 + 1;
 
 #define ARCH_OFFSET   4
 #define NR_OFFSET     0
@@ -288,6 +289,7 @@ static int apply_rules(const seccomp_rule *rules, int n)
         axiom_log(LOG_ERROR,"seccomp: PR_SET_SECCOMP: %s\n",strerror(errno));
         free(filter); free(check_pos); return -1;
     }
+    free(filter);
     free(check_pos);
     return 0;
 }
