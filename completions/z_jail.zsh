@@ -3,6 +3,8 @@ _arguments \
   '--root=[sandbox root filesystem]:directory:_files -/' \
   '--seccomp-enforce[enable seccomp-BPF]' \
   '--dynamic[dynamic-v1 profile for dynamically linked targets]' \
+  '--timeout-sec=[CPU time limit in seconds]:seconds:' \
+  '--as-mb=[address-space limit in MiB]:megabytes:' \
   '--self-hash[verify binary integrity]' \
   '--quiet[suppress audit output]' \
   '--no-audit[disable audit file creation]' \

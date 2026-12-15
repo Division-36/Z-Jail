@@ -37,7 +37,7 @@ with `PROT_EXEC`.
 Selected with `--dynamic` (implies `--seccomp-enforce`). Same syscall surface,
 plus informational calls (`getpid`, `getuid`/`geteuid`/`getgid`/`getegid`,
 `uname`, `getcwd`, `newfstatat`, `faccessat`, `writev`, `futex`,
-`getdents64`) and `ioctl` restricted to
+`getdents64`, `close_range`, `openat2`) and `ioctl` restricted to
 `TCGETS`/`TCGETS2` (stdio `isatty()` checks). `mmap` becomes two alternatives
 (first match wins, arg failure falls through to the next alternative):
 

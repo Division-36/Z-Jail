@@ -3,7 +3,7 @@
   <h1>Z-Jail</h1>
   <p>
     Multi-layer sandbox for native code execution on Linux.<br/>
-    Seven ordered isolation layers — no external dependencies, ~81 KiB static binary.
+    Seven ordered isolation layers — no external dependencies, ~940 KiB static-PIE binary (dist, stripped).
   </p>
   <img src="https://img.shields.io/badge/platform-Linux%205.4%2B-blue?style=flat-square"/>
   <img src="https://img.shields.io/badge/language-C99-lightgrey?style=flat-square"/>
@@ -66,7 +66,7 @@ Existing sandboxing solutions make trade-offs:
 |                    | **Z-Jail**  | **Firecracker** | **gVisor** | **bwrap** | **nsjail** |
 |--------------------|-------------|-----------------|------------|-----------|------------|
 | External deps      | **zero**    | libc, seccomp   | Go runtime | libc      | libc, protobuf |
-| Binary size        | **~81 KiB** | 20+ MiB         | 40+ MiB    | ~70 KiB   | ~1 MiB     |
+| Binary size        | **~940 KiB** | 20+ MiB         | 40+ MiB    | ~70 KiB   | ~1 MiB     |
 | VM isolation       | no          | yes (microVM)   | no (sandbox)| no        | no        |
 | seccomp whitelist  | **yes**     | no              | yes        | optional  | yes        |
 | Content hashing    | **yes**     | no              | no         | no        | no         |
@@ -244,7 +244,7 @@ truncated or overwritten in place. See [docs/AUDIT_SCHEMA.md](docs/AUDIT_SCHEMA.
 ## Usage
 
 ```text
-z_jail --root=<dir> [--seccomp-enforce] [--dynamic] [--self-hash=<hex>]
+z_jail --root=<dir> [--seccomp-enforce] [--dynamic] [--timeout-sec=<s>] [--as-mb=<mb>] [--self-hash=<hex>]
        [--quiet] [--no-audit] [--verbose] -- <program> [args...]
 ```
 
@@ -253,6 +253,8 @@ z_jail --root=<dir> [--seccomp-enforce] [--dynamic] [--self-hash=<hex>]
 | `--root=<dir>` | Sandbox root directory (required) |
 | `--seccomp-enforce` | Enable seccomp-BPF syscall whitelist |
 | `--dynamic` | Enable the `dynamic-v1` profile (implies seccomp): runs dynamically linked targets; stage interpreter/libs with `scripts/stage-dynamic.sh` |
+| `--timeout-sec=<s>` | CPU time limit in seconds (1–3600, default 30) |
+| `--as-mb=<mb>` | Address-space limit in MiB (16–8192, default 256) |
 | `--self-hash=<hex>` | Verify binary matches expected BLAKE2b-256 hash |
 | `--quiet` | Suppress audit output |
 | `--no-audit` | Disable audit file creation entirely |
@@ -309,7 +311,7 @@ sudo z_jail --root=./roots --no-audit -- bin/program
 ### Commands
 
 ```sh
-make              # build z_jail (~81 KiB unstripped static binary)
+make              # build z_jail (static-PIE; dist tarball ships it stripped)
 make install      # install to /usr/local/bin + man page
 make clean        # remove build artifacts
 make dist         # create release tarball
@@ -344,7 +346,7 @@ These don't need root and run in under 100 ms.
 
 ```sh
 make -C tests setup          # build payloads + test roots
-sudo bash tests/run_tests.sh # 67 scenarios (indexed 0-66)
+sudo bash tests/run_tests.sh # 73 scenarios (indexed 0-72)
 ```
 
 Requires root for namespace creation. The test suite covers:
@@ -418,6 +420,12 @@ Requires root for namespace creation. The test suite covers:
 | 64 | util unit tests | unit | hex/BLAKE2b/epoch primitives (10 checks) |
 | 65 | audit unit tests | unit | Chain load/append, partial tail, symlink refusal (16 checks) |
 | 66 | seccomp emitter structure | unit | Generated BPF shape for both profiles (len, offsets ≤255, ALLOW counts) |
+| 67 | --timeout-sec=1 | killed (CPU) | Spinner stopped by RLIMIT_CPU at the configured limit |
+| 68 | --as-mb=64 | ok (bounded) | Allocation bound follows the flag, not just the default |
+| 69 | --timeout-sec=0 | exit 1 | Out-of-range limit rejected |
+| 70 | --as-mb=99999 | exit 1 | Out-of-range limit rejected |
+| 71 | closefrom (--dynamic) | ok | close_range-based fd closing works |
+| 72 | openat2 (--dynamic) | ok | Modern openat2 path works |
 
 ---
 
@@ -431,7 +439,7 @@ A WSL2 run on the same hardware is also reported in
 
 | Metric | Value |
 |--------|-------|
-| Binary size | ~81 KiB unstripped (~33 KiB stripped) |
+| Binary size | ~938 KiB stripped (dist build; ~1.1 MiB unstripped with `-g`) |
 | Mean sandbox latency | **2.31 ± 0.56 ms** (95% CI [2.16, 2.47]) |
 | Peak RSS | **1.61 MiB** |
 | Lines of code (core) | ~800 |
@@ -520,7 +528,7 @@ relative.
 - seccomp-BPF jump offset validation (fail closed on overflow)
 - `--no-audit` flag to disable audit file creation
 - `STATIC=1` build option for self-contained binary
-- 67 test scenarios (indexed 0-66) + 19 seccomp unit checks
+- 73 test scenarios (indexed 0-72) + 19 seccomp unit checks
 - `--dynamic` profile (`dynamic-v1`) for dynamically linked targets
 - man page, completions (bash, zsh, fish)
 - seccomp robustness benchmark

@@ -20,6 +20,8 @@ Single-line JSON written to `build/audits/<name>.audit.json`.
 | sandbox.seccomp_filter | string | `"whitelist-v1"`, `"dynamic-v1"`, or `"none"` (seccomp not enforced) |
 | sandbox.seccomp_whitelist_size | int | Number of whitelist entries |
 | sandbox.seccomp_arg_rules_size | int | Number of arg-restricted rules |
+| sandbox.timeout_sec | int | CPU limit applied (`--timeout-sec`) |
+| sandbox.as_limit_mb | int | Address-space limit applied (`--as-mb`) |
 | sandbox.namespaces | array | `["mount","pid","net","ipc","uts"]` |
 | sandbox.pivot_root | string | Root directory path |
 | sandbox.no_new_privs | bool | Always `true` |

@@ -5,8 +5,10 @@
 ### Added
 - `--dynamic` seccomp profile (`dynamic-v1`) for dynamically linked
   targets; stage with `scripts/stage-dynamic.sh`.
-- 49 new scenarios (67 total) and unit tests for util/audit/emitter;
+- 55 new scenarios (73 total) and unit tests for util/audit/emitter;
   TLA+ models in `tests/formal/`, sanitizer-checked in CI.
+- Runtime limit flags `--timeout-sec` and `--as-mb` (bounded, validated);
+  default build is now static-PIE; release tarball ships a stripped binary.
 
 ### Fixed
 - `prlimit64` argument check now covers the full 64-bit value (landed on main
