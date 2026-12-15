@@ -7,7 +7,7 @@
 - seccomp-BPF jump offset validation (fail closed on overflow)
 - `--no-audit` flag to disable audit file creation
 - `STATIC=1` build option for self-contained binary
-- 64 test scenarios (indexed 0-63) + 17 seccomp unit checks
+- 67 test scenarios (indexed 0-66) + 19 seccomp unit checks (+ ASan/UBSan, analyzer, coverage, TLC models in tests/formal)
 - `--dynamic` profile for dynamically linked targets
 - man page, shell completions (bash, zsh, fish)
 - seccomp robustness benchmark (`_benchmarks/seccomp_robustness/`)

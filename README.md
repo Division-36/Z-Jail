@@ -338,7 +338,7 @@ make CC=clang CFLAGS="-O3 -march=native"   # custom compiler/flags
 ### Quick Test (no root)
 
 ```sh
-# seccomp filter logic (17 checks: 9 static profile + 8 dynamic profile)
+# seccomp filter logic (19 checks: 9 static profile + 10 dynamic profile)
 tests/build/seccomp_filter_test
 
 # BLAKE2b known-answer test
@@ -351,7 +351,7 @@ These don't need root and run in under 100 ms.
 
 ```sh
 make -C tests setup          # build payloads + test roots
-sudo bash tests/run_tests.sh # 64 scenarios (indexed 0-63)
+sudo bash tests/run_tests.sh # 67 scenarios (indexed 0-66)
 ```
 
 Requires root for namespace creation. The test suite covers:
@@ -359,7 +359,7 @@ Requires root for namespace creation. The test suite covers:
 | # | Scenario | Type | What it tests |
 |---|----------|------|---------------|
 | 0 | blake2b_regress | known-answer | BLAKE2b implementation correctness |
-| 1 | seccomp_filter | standalone BPF | 17 sub-checks: 9 static profile + 8 dynamic profile |
+| 1 | seccomp_filter | standalone BPF | 19 sub-checks: 9 static profile + 10 dynamic profile |
 | 2 | hello_static | ok | Basic static binary execution |
 | 3 | hello_dynamic | killed | Dynamic binary rejected under the default static whitelist (W^X blocks PROT_EXEC for ld.so) |
 | 4 | execve_replacement | ok | one policy-conformant execve at startup |
@@ -422,6 +422,9 @@ Requires root for namespace creation. The test suite covers:
 | 61 | C++ static local (--dynamic) | ok | iostream + function-local static (futex guard) |
 | 62 | dlopen libm (--dynamic) | ok | Runtime-loadable libraries with staged deps |
 | 63 | pthread_create (--dynamic) | killed | Threads are outside the dynamic profile scope (clone banned) |
+| 64 | util unit tests | unit | hex/BLAKE2b/epoch primitives (10 checks) |
+| 65 | audit unit tests | unit | Chain load/append, partial tail, symlink refusal (16 checks) |
+| 66 | seccomp emitter structure | unit | Generated BPF shape for both profiles (len, offsets ≤255, ALLOW counts) |
 
 ---
 
@@ -524,7 +527,7 @@ relative.
 - seccomp-BPF jump offset validation (fail closed on overflow)
 - `--no-audit` flag to disable audit file creation
 - `STATIC=1` build option for self-contained binary
-- 64 test scenarios (indexed 0-63) + 17 seccomp unit checks
+- 67 test scenarios (indexed 0-66) + 19 seccomp unit checks
 - `--dynamic` profile (`dynamic-v1`) for dynamically linked targets
 - man page, completions (bash, zsh, fish)
 - seccomp robustness benchmark

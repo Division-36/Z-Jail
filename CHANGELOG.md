@@ -19,6 +19,11 @@
 - Audit records report the actual filter (`whitelist-v1`/`dynamic-v1`/`none`)
   and its real rule counts.
 - Release workflow runs smoke + standalone tests before packaging.
+- Unit tests for util/audit/seccomp-emitter, sanitizer/analyzer/coverage
+  script (`scripts/run_unit_checks.sh`), and TLA+ models in `tests/formal/`
+  (seccomp profiles, audit chain, layer ordering — TLC-verified).
+- Fixed a filter-buffer leak in the seccomp emitter and a shared-mapping
+  hole in the dynamic profile's anonymous mmap alternative.
 
 ## [v1.1.0] - 2026-07-25
 

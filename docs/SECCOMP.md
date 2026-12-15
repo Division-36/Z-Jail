@@ -42,7 +42,7 @@ plus informational calls (`getpid`, `getuid`/`geteuid`/`getgid`/`getegid`,
 (first match wins, arg failure falls through to the next alternative):
 
 ```
-mmap alt A: (flags & 0x22) == 0x22 (MAP_PRIVATE|MAP_ANONYMOUS) AND (prot & PROT_EXEC) == 0
+mmap alt A: (flags & 0x22) == 0x22 (MAP_PRIVATE|MAP_ANONYMOUS), MAP_SHARED clear, AND (prot & PROT_EXEC) == 0
 mmap alt B: (flags & MAP_PRIVATE) set, MAP_SHARED clear, MAP_ANONYMOUS clear,
             fd != -1, NOT (prot & PROT_WRITE|PROT_EXEC both set)
 mprotect : unchanged -- (prot & PROT_EXEC) == 0
