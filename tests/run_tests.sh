@@ -46,6 +46,10 @@ test_ec() {
   skip_if "$e" "$name" && return
   if [[ $e = "$exp" ]]; then pass "$name"; else fail "$name" "ec=$e (want $exp)"; fi
 }
+test_unit() {
+  "$D/$2" >/dev/null 2>&1; local e=$?
+  if [[ $e -eq 0 ]]; then pass "$1"; else fail "$1" "ec=$e"; fi
+}
 test_b2b  "scenario 0: blake2b_regress"
 test_sec() {
   "$D/seccomp_filter_test" 2>&1; local e=$?
@@ -161,5 +165,8 @@ test_ok_dyn "scenario 60: readdir under --dynamic" "$D/roots/dynreaddir" bin/pay
 test_ok_dyn "scenario 61: C++ static local (futex) under --dynamic" "$D/roots/dyncpp" bin/payload_cpp
 test_ok_dyn "scenario 62: dlopen libm under --dynamic" "$D/roots/dyndlopen" bin/payload_dlopen
 test_killed_dyn "scenario 63: pthread_create beyond dynamic scope" "$D/roots/dynthread" bin/payload_pthread
+test_unit "scenario 64: util unit tests" util_unit_test
+test_unit "scenario 65: audit unit tests" audit_unit_test
+test_unit "scenario 66: seccomp emitter structure" seccomp_emitter_test
 echo;echo "=== $P passed, $F failed, $S skipped ==="
 if [[ $F -gt 0 ]]; then exit $F; elif [[ $S -gt 0 ]]; then echo "refusing to pass with $S skipped scenarios (run as root)"; exit 2; else exit 0; fi

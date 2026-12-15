@@ -14,7 +14,7 @@ PAYLOADS:=hello_static payload_chroot_escape payload_cpu_exhaust\
   payload_memfd_exec payload_mprotect_chain payload_exit255
 DYN_PAYLOADS:=hello_dynamic payload_readdir payload_dlopen
 .PHONY:all clean setup
-all: build/.stamp $(PAYLOADS) $(DYN_PAYLOADS) payload_fd_inherited_read_dyn payload_pthread payload_cpp blake2b_known seccomp_filter_test
+all: build/.stamp $(PAYLOADS) $(DYN_PAYLOADS) payload_fd_inherited_read_dyn payload_pthread payload_cpp blake2b_known seccomp_filter_test util_unit_test audit_unit_test seccomp_emitter_test
 build/.stamp:
 	mkdir -p build
 	touch $@
@@ -28,10 +28,16 @@ payload_pthread:payload_pthread.c
 	$(CC) $(DYN_CFLAGS) -pthread -o build/payload_pthread payload_pthread.c
 payload_cpp:payload_cpp.cpp
 	$(CXX) -O2 -g -o build/payload_cpp payload_cpp.cpp
-blake2b_known:blake2b_known.c ../src/util.c
+blake2b_known:build/.stamp blake2b_known.c ../src/util.c ../include/util.h
 	$(CC) $(CFLAGS) -o build/blake2b_known blake2b_known.c ../src/util.c
-seccomp_filter_test:seccomp_filter_test.c ../src/seccomp_bpf.c ../src/log.c
+seccomp_filter_test:build/.stamp seccomp_filter_test.c ../src/seccomp_bpf.c ../src/log.c ../include/*.h
 	$(CC) $(CFLAGS) -o build/seccomp_filter_test seccomp_filter_test.c ../src/seccomp_bpf.c ../src/log.c
+util_unit_test:build/.stamp util_unit_test.c ../src/util.c ../include/util.h
+	$(CC) -O2 -g -I../include -o build/util_unit_test util_unit_test.c ../src/util.c
+audit_unit_test:build/.stamp audit_unit_test.c ../src/audit.c ../src/util.c ../src/log.c ../include/*.h
+	$(CC) -O2 -g -I../include -o build/audit_unit_test audit_unit_test.c ../src/audit.c ../src/util.c ../src/log.c
+seccomp_emitter_test:build/.stamp seccomp_emitter_test.c ../src/seccomp_bpf.c ../src/log.c ../include/*.h
+	$(CC) -O2 -g -I../include -Wl,--wrap=prctl -o build/seccomp_emitter_test seccomp_emitter_test.c ../src/seccomp_bpf.c ../src/log.c
 setup:all
 	for d in hello execve hello_dynamic fd_inh mmap_bad mmap_good mmap_protexec mmap_self ptrace socket chroot dbl_chroot mount cpu_exh signal self_hash_match self_hash_mismatch dynchain fdhigh isolation envargs exit42 segfault mprotect_exec mmap_file_exec mmap_file_rwx mmap_file_shared allocfail openmany privilege getids dyn_nolibs memfdexec mprotect_chain exit255 dyn_nolibc nonexec dynreaddir dyncpp dyndlopen dynthread; do mkdir -p "build/roots/$$d/bin"; done
 	cp build/hello_static build/roots/hello/bin/

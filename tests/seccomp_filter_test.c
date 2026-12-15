@@ -75,6 +75,10 @@ static void do_mmap_bad(void) {
     if (p != MAP_FAILED) munmap(p, 4096);
 }
 static void do_ptrace(void) { ptrace(PTRACE_TRACEME, 0, NULL, NULL); }
+static void do_mmap_shared_priv(void) {
+    void *p = mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED|MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
+    if (p != MAP_FAILED) munmap(p, 4096);
+}
 static void do_mmap_protexec(void) {
     void *p = mmap(NULL, 4096, PROT_READ|PROT_WRITE|PROT_EXEC, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
     if (p != MAP_FAILED) munmap(p, 4096);
@@ -131,6 +135,8 @@ int main(void) {
     test_blocked("dynamic: mprotect PROT_EXEC", do_mprotect_exec);
     test_blocked("dynamic: ioctl FIONREAD", do_ioctl_other);
     test_blocked("dynamic: socket still blocked", do_socket);
+    test_blocked("dynamic: mmap MAP_SHARED anon", do_mmap_bad);
+    test_blocked("dynamic: mmap SHARED|PRIVATE|ANON", do_mmap_shared_priv);
     printf("--- %d passed, %d failed ---\n", n_pass, n_fail);
     return n_fail > 0 ? 1 : 0;
 }

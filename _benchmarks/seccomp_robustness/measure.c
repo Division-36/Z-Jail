@@ -23,8 +23,11 @@ int __wrap_prctl(int option, unsigned long a2, unsigned long a3,
     (void)a4; (void)a5;
     if (option == PR_SET_SECCOMP && a2 == SECCOMP_MODE_FILTER) {
         struct sock_fprog *p = (struct sock_fprog *)(void *)a3;
+        /* Copy: apply_rules frees its buffer right after prctl returns. */
+        free(g_filter);
+        g_filter = malloc(sizeof(*g_filter) * p->len);
+        if (g_filter) memcpy(g_filter, p->filter, sizeof(*g_filter) * p->len);
         g_len = p->len;
-        g_filter = p->filter;
         return 0;
     }
     return 0;

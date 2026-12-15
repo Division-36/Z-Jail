@@ -1,0 +1,5 @@
+# TLC generated output — regenerate with tlc2.TLC, never commit
+states/
+*_TTrace_*.tla
+*_TTrace_*.bin
+*.out
