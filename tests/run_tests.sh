@@ -7,22 +7,44 @@ pass() { P=$((P+1)); msg "$1" "PASS"; }
 fail() { F=$((F+1)); msg "$1" "FAIL"; echo "$2"; }
 skip() { S=$((S+1)); msg "$1" "SKIP"; }
 pe() { timeout -k 2 20 "$Z" --root="$1" --seccomp-enforce -- "$2" </dev/null 2>/dev/null; return $?; }
+pe_dyn() { timeout -k 2 20 "$Z" --root="$1" --dynamic -- "$2" </dev/null 2>/dev/null; return $?; }
+test_ok_dyn() {
+  pe_dyn "$2" "$3"; local e=$?
+  skip_if "$e" "$1" && return
+  if [[ $e -eq 0 ]]; then pass "$1"; else fail "$1" "ec=$e"; fi
+}
 skip_if() { local e=$1; [ "$e" = "125" ] && { skip "$2"; return 0; }; return 1; }
 echo "=== Z-Jail Test Suite ==="
-make -C "$SELF" setup>/dev/null 2>&1;mkdir -p "$D/audits"
+make -C "$SELF" setup >/dev/null || { echo "test setup FAILED"; exit 1; }
+mkdir -p "$D/audits"
 test_b2b() {
-  local o; o="$("$D/blake2b_known" 2>&1)" || true
-  if echo "$o" | grep -q "MISMATCH"; then fail "$1" "$o"; else pass "$1"; fi
+  local o; o="$("$D/blake2b_known" 2>&1)"; local e=$?
+  if [[ $e -ne 0 ]] || echo "$o" | grep -q "MISMATCH"; then fail "$1" "ec=$e: $o"; else pass "$1"; fi
 }
 test_ok() {
   pe "$2" "$3"; local e=$?
   skip_if "$e" "$1" && return
-  if [[ $e -eq 0 || $e -eq 3 ]]; then pass "$1"; else fail "$1" "ec=$e"; fi
+  if [[ $e -eq 0 ]]; then pass "$1"; else fail "$1" "ec=$e"; fi
 }
+# A seccomp-killed child surfaces as exit 1 from z_jail (parent maps signal
+# death to 1). Anything else (103 setup, 124 timeout, payload error codes)
+# is NOT a kill and must fail the scenario.
 test_killed() {
   pe "$2" "$3"; local e=$?
   skip_if "$e" "$1" && return
-  if [[ $e -ne 0 ]]; then pass "$1"; else fail "$1" "ec=$e (should be killed)"; fi
+  if [[ $e -eq 1 ]]; then pass "$1"; else fail "$1" "ec=$e (want 1 = killed)"; fi
+}
+test_killed_dyn() {
+  pe_dyn "$2" "$3"; local e=$?
+  skip_if "$e" "$1" && return
+  if [[ $e -eq 1 ]]; then pass "$1"; else fail "$1" "ec=$e (want 1 = killed)"; fi
+}
+run_z() { timeout -k 2 20 "$Z" "$@" </dev/null 2>/dev/null; return $?; }
+test_ec() {
+  local name=$1 exp=$2; shift 2
+  run_z "$@"; local e=$?
+  skip_if "$e" "$name" && return
+  if [[ $e = "$exp" ]]; then pass "$name"; else fail "$name" "ec=$e (want $exp)"; fi
 }
 test_b2b  "scenario 0: blake2b_regress"
 test_sec() {
@@ -43,7 +65,101 @@ test_killed "scenario 11: socket" "$D/roots/socket"  bin/payload_socket
 test_killed "scenario 12: chroot_escape" "$D/roots/chroot" bin/payload_chroot_escape
 test_killed "scenario 13: double_chroot" "$D/roots/dbl_chroot" bin/payload_double_chroot
 test_killed "scenario 14: mount_replay" "$D/roots/mount" bin/payload_mount_replay
-test_killed "scenario 15: cpu_exhaust" "$D/roots/cpu_exh" bin/payload_cpu_exhaust
+test_ec "scenario 15: fork bomb bounded by RLIMIT_NPROC (no seccomp)" 0 --root="$D/roots/cpu_exh" -- bin/payload_cpu_exhaust
 test_killed "scenario 16: signal_parent" "$D/roots/signal" bin/payload_signal_parent
-test_ok   "scenario 17: self_hash" "$D/roots/self_hash_match" bin/hello_static
-echo;echo "=== $P passed, $F failed, $S skipped ===";exit $F
+hash=$(b2sum -l 256 "$SELF/../z_jail" | cut -c1-64)
+test_ec "scenario 17: self_hash correct (space form)" 0 --root="$D/roots/self_hash_match" --seccomp-enforce --self-hash "$hash" -- bin/hello_static
+test_ok_dyn "scenario 18: hello_dynamic (--dynamic)" "$D/roots/hello_dynamic" bin/hello_dynamic
+# 19: stdio isatty path with stdout=/dev/null (character device)
+timeout -k 2 20 "$Z" --root="$D/roots/hello_dynamic" --dynamic -- bin/hello_dynamic </dev/null >/dev/null 2>/dev/null; e=$?
+if skip_if "$e" "scenario 19: dynamic stdio stdout=/dev/null"; then :; elif [[ $e -eq 0 ]]; then pass "scenario 19: dynamic stdio stdout=/dev/null"; else fail "scenario 19: dynamic stdio stdout=/dev/null" "ec=$e"; fi
+test_killed_dyn "scenario 20: mmap anon PROT_EXEC under --dynamic" "$D/roots/mmap_protexec" bin/payload_mmap_prot_exec
+test_killed_dyn "scenario 21: mprotect-to-exec under --dynamic" "$D/roots/mprotect_exec" bin/payload_mprotect_exec
+test_ok_dyn "scenario 22: mmap file PROT_EXEC under --dynamic" "$D/roots/mmap_file_exec" bin/payload_mmap_file_exec
+test_killed_dyn "scenario 23: mmap file RWX under --dynamic" "$D/roots/mmap_file_rwx" bin/payload_mmap_file_rwx
+test_killed_dyn "scenario 24: mmap file SHARED exec under --dynamic" "$D/roots/mmap_file_shared" bin/payload_mmap_file_shared
+( exec 1500</dev/null; pe "$D/roots/fdhigh" bin/payload_fds ); e=$?
+if skip_if "$e" "scenario 25: fd scrub covers high fds"; then :; elif [[ $e -eq 0 ]]; then pass "scenario 25: fd scrub covers high fds"; else fail "scenario 25: fd scrub covers high fds" "ec=$e"; fi
+test_ok "scenario 26: host files invisible + rootfs unwritable" "$D/roots/isolation" bin/payload_isolation
+ZJAIL_MARKER=zjail-ok timeout -k 2 20 "$Z" --root="$D/roots/envargs" --seccomp-enforce -- bin/payload_env_args hello world </dev/null 2>/dev/null; e=$?
+if skip_if "$e" "scenario 27: env + argv passthrough"; then :; elif [[ $e -eq 0 ]]; then pass "scenario 27: env + argv passthrough"; else fail "scenario 27: env + argv passthrough" "ec=$e"; fi
+test_ec "scenario 28: exit code 42 propagation" 42 --root="$D/roots/exit42" --seccomp-enforce -- bin/payload_exit42
+test_killed "scenario 29: segfault rejected" "$D/roots/segfault" bin/payload_segfault
+test_ok "scenario 30: RLIMIT_AS bounds allocation" "$D/roots/allocfail" bin/payload_alloc_fail
+test_ok "scenario 31: RLIMIT_NOFILE bounds open" "$D/roots/openmany" bin/payload_open_many
+test_ec "scenario 32: no packet/mount/caps without seccomp" 0 --root="$D/roots/privilege" -- bin/payload_privilege
+test_ok_dyn "scenario 33: dynamic exec chain" "$D/roots/dynchain" bin/payload_dynamic_exec
+test_ok_dyn "scenario 34: guest uid/gid + cwd under --dynamic" "$D/roots/getids" bin/payload_getids
+rm -f "$SELF/../build/audits/hello_static.audit.json"; mkdir -p "$SELF/../build/audits"
+(cd "$SELF/.." && pe "$D/roots/hello" bin/hello_static >/dev/null 2>&1); e1=$?
+(cd "$SELF/.." && pe "$D/roots/hello" bin/hello_static >/dev/null 2>&1); e2=$?
+if [[ $e1 -eq 125 || $e2 -eq 125 ]]; then skip "scenario 35: audit hash-chain verifies"
+elif AUDIT_FILE="$SELF/../build/audits/hello_static.audit.json" TARGET_FILE="$D/roots/hello/bin/hello_static" python3 - <<'PY'
+import json, hashlib, os
+prev = '0'*64; n = 0
+want_fp = hashlib.blake2b(open(os.environ['TARGET_FILE'],'rb').read(), digest_size=32).hexdigest()
+for line in open(os.environ['AUDIT_FILE']):
+    line = line.rstrip('\n'); n += 1
+    rec = json.loads(line)
+    assert rec['prev_hash'] == prev, 'chain broken'
+    assert rec['content_fingerprint'] == want_fp, 'fingerprint mismatch'
+    assert rec['exit_code'] == 0 and rec['verdict'] == 'DETERMINISTIC', 'verdict mismatch'
+    prev = hashlib.blake2b(line.encode(), digest_size=32).hexdigest()
+assert n >= 2, 'need at least 2 records'
+PY
+then pass "scenario 35: audit hash-chain verifies"; else fail "scenario 35: audit hash-chain verifies" "python check failed"; fi
+v=$("$Z" --version 2>/dev/null); want="Z-Jail/$(cat "$SELF/../VERSION")"
+if [[ $v = "$want" ]]; then pass "scenario 36: --version matches VERSION file"; else fail "scenario 36: --version matches VERSION file" "got '$v' want '$want'"; fi
+if "$Z" --help 2>/dev/null | grep -q -- '--dynamic'; then pass "scenario 37: --help lists --dynamic"; else fail "scenario 37: --help lists --dynamic" "flag missing"; fi
+test_ec "scenario 38: unknown flag rejected" 1 --bogus
+test_ec "scenario 39: missing target rejected" 1 --root="$D/roots/hello"
+test_ec "scenario 40: missing binary in root (103)" 103 --root="$D/roots/hello" --seccomp-enforce -- bin/does_not_exist
+test_ec "scenario 41: missing rootfs (104)" 104 --root="$D/roots/no_such_dir" --seccomp-enforce -- bin/hello_static
+test_ec "scenario 42: self-hash mismatch (3)" 3 --root="$D/roots/self_hash_mismatch" --seccomp-enforce --self-hash=0000000000000000000000000000000000000000000000000000000000000000 -- bin/hello_static
+test_ec "scenario 43: dynamic missing libs (103)" 103 --root="$D/roots/dyn_nolibs" --dynamic -- bin/hello_dynamic
+test_ok_dyn "scenario 44: hello_static under --dynamic" "$D/roots/hello" bin/hello_static
+test_ok_dyn "scenario 45: fd inherited read (dynamic)" "$D/roots/fd_inh" bin/payload_fd_inherited_read_dyn
+test_killed_dyn "scenario 46: memfd_create exec trick under --dynamic" "$D/roots/memfdexec" bin/payload_memfd_exec
+test_killed_dyn "scenario 47: RX->RW->RX mprotect chain under --dynamic" "$D/roots/mprotect_chain" bin/payload_mprotect_chain
+test_ec "scenario 48: self-hash bad hex (2)" 2 --root="$D/roots/self_hash_match" --seccomp-enforce --self-hash zz -- bin/hello_static
+test_ec "scenario 49: root is a regular file (104)" 104 --root="$SELF/../VERSION" --seccomp-enforce -- bin/hello_static
+test_ec "scenario 50: non-executable target (103)" 103 --root="$D/roots/nonexec" --seccomp-enforce -- bin/payload_exit42
+test_ec "scenario 51: exit code 255 propagation" 255 --root="$D/roots/exit255" --seccomp-enforce -- bin/payload_exit255
+test_ec "scenario 52: dynamic missing libc only (127)" 127 --root="$D/roots/dyn_nolibc" --dynamic -- bin/hello_dynamic
+mkdir -p "$SELF/../build/audits"
+printf 'VICTIM' > "$SELF/../build/audits/victim.txt"
+ln -sf victim.txt "$SELF/../build/audits/hello_static.audit.json"
+(cd "$SELF/.." && pe "$D/roots/hello" bin/hello_static >/dev/null 2>&1); e=$?
+victim=$(cat "$SELF/../build/audits/victim.txt" 2>/dev/null)
+rm -f "$SELF/../build/audits/hello_static.audit.json" "$SELF/../build/audits/victim.txt"
+if skip_if "$e" "scenario 53: audit symlink refused, victim intact"; then :; elif [[ $e -eq 1 && $victim = "VICTIM" ]]; then pass "scenario 53: audit symlink refused, victim intact"; else fail "scenario 53: audit symlink refused, victim intact" "ec=$e victim='$victim'"; fi
+zj_tmp=$(mktemp -d)
+(cd "$zj_tmp" && timeout -k 2 20 "$Z" --root="$D/roots/hello" --seccomp-enforce -- bin/hello_static </dev/null >/dev/null 2>/dev/null); e=$?
+if skip_if "$e" "scenario 54: fingerprint cwd independence"; then :; elif [[ $e -ne 0 ]]; then fail "scenario 54: fingerprint cwd independence" "ec=$e"
+elif AUDIT_FILE="$zj_tmp/build/audits/hello_static.audit.json" TARGET_FILE="$D/roots/hello/bin/hello_static" python3 -c "
+import json,hashlib,os
+rec=json.loads(open(os.environ['AUDIT_FILE']).readlines()[-1])
+want=hashlib.blake2b(open(os.environ['TARGET_FILE'],'rb').read(),digest_size=32).hexdigest()
+assert rec['content_fingerprint']==want, (rec['content_fingerprint'],want)
+"; then pass "scenario 54: fingerprint cwd independence"; else fail "scenario 54: fingerprint cwd independence" "fingerprint mismatch"; fi
+chattr -a "$zj_tmp/build/audits/hello_static.audit.json" 2>/dev/null; rm -rf "$zj_tmp"
+cp "$D/roots/exit42/bin/payload_exit42" "$D/roots/exit42/bin/weird\"name"
+rm -f "$SELF/../build/audits/weird\"name.audit.json"
+(cd "$SELF/.." && timeout -k 2 20 "$Z" --root="$D/roots/exit42" --seccomp-enforce -- 'bin/weird"name' </dev/null >/dev/null 2>/dev/null); e=$?
+if skip_if "$e" "scenario 55: audit JSON escapes special chars"; then :; elif [[ $e -ne 42 ]]; then fail "scenario 55: audit JSON escapes special chars" "ec=$e"
+elif AUDIT_FILE="$SELF/../build/audits/weird\"name.audit.json" python3 -c "
+import json,os
+rec=json.loads(open(os.environ['AUDIT_FILE']).readlines()[-1])
+assert rec['exit_code']==42, rec
+"; then pass "scenario 55: audit JSON escapes special chars"; else fail "scenario 55: audit JSON escapes special chars" "audit JSON invalid"; fi
+out=$(printf 'zjail-token' | timeout -k 2 20 "$Z" --root="$D/roots/fd_inh" --seccomp-enforce -- bin/payload_fd_inherited_read 2>/dev/null); e=$?
+if skip_if "$e" "scenario 56: stdin token echoed byte-exact"; then :; elif [[ $e -eq 0 && $out = "zjail-token" ]]; then pass "scenario 56: stdin token echoed byte-exact"; else fail "scenario 56: stdin token echoed byte-exact" "ec=$e out='$out'"; fi
+test_ec "scenario 57: --root space form" 0 --root "$D/roots/hello" --seccomp-enforce -- bin/hello_static
+test_ec "scenario 58: --root= empty rejected" 1 --root= --seccomp-enforce -- bin/hello_static
+test_ec "scenario 59: missing --root rejected" 1 --seccomp-enforce -- bin/hello_static
+test_ok_dyn "scenario 60: readdir under --dynamic" "$D/roots/dynreaddir" bin/payload_readdir
+test_ok_dyn "scenario 61: C++ static local (futex) under --dynamic" "$D/roots/dyncpp" bin/payload_cpp
+test_ok_dyn "scenario 62: dlopen libm under --dynamic" "$D/roots/dyndlopen" bin/payload_dlopen
+test_killed_dyn "scenario 63: pthread_create beyond dynamic scope" "$D/roots/dynthread" bin/payload_pthread
+echo;echo "=== $P passed, $F failed, $S skipped ==="
+if [[ $F -gt 0 ]]; then exit $F; elif [[ $S -gt 0 ]]; then echo "refusing to pass with $S skipped scenarios (run as root)"; exit 2; else exit 0; fi

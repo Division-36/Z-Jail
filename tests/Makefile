@@ -1,14 +1,20 @@
 CC?=gcc
+CXX?=g++
 CFLAGS?=-static -O2 -g -I../include
 DYN_CFLAGS?=-O2 -g -I../include
 PAYLOADS:=hello_static payload_chroot_escape payload_cpu_exhaust\
   payload_double_chroot payload_execve_replacement\
   payload_fd_inherited_read payload_mmap_bad_flags payload_mmap_good\
   payload_mmap_prot_exec payload_mmap_self_modify payload_mount_replay\
-  payload_ptrace payload_signal_parent payload_socket
-DYN_PAYLOADS:=hello_dynamic
+  payload_ptrace payload_signal_parent payload_socket\
+  payload_fds payload_isolation payload_env_args payload_exit42\
+  payload_segfault payload_mprotect_exec payload_mmap_file_exec\
+  payload_mmap_file_rwx payload_mmap_file_shared payload_alloc_fail\
+  payload_open_many payload_privilege payload_dynamic_exec payload_getids\
+  payload_memfd_exec payload_mprotect_chain payload_exit255
+DYN_PAYLOADS:=hello_dynamic payload_readdir payload_dlopen
 .PHONY:all clean setup
-all: build/.stamp $(PAYLOADS) $(DYN_PAYLOADS) payload_fd_inherited_read_dyn blake2b_known seccomp_filter_test
+all: build/.stamp $(PAYLOADS) $(DYN_PAYLOADS) payload_fd_inherited_read_dyn payload_pthread payload_cpp blake2b_known seccomp_filter_test
 build/.stamp:
 	mkdir -p build
 	touch $@
@@ -18,15 +24,17 @@ $(DYN_PAYLOADS):%:%.c
 	$(CC) $(DYN_CFLAGS) -o build/$@ $<
 payload_fd_inherited_read_dyn:payload_fd_inherited_read.c
 	$(CC) $(DYN_CFLAGS) -o build/payload_fd_inherited_read_dyn payload_fd_inherited_read.c
+payload_pthread:payload_pthread.c
+	$(CC) $(DYN_CFLAGS) -pthread -o build/payload_pthread payload_pthread.c
+payload_cpp:payload_cpp.cpp
+	$(CXX) -O2 -g -o build/payload_cpp payload_cpp.cpp
 blake2b_known:blake2b_known.c ../src/util.c
 	$(CC) $(CFLAGS) -o build/blake2b_known blake2b_known.c ../src/util.c
 seccomp_filter_test:seccomp_filter_test.c ../src/seccomp_bpf.c ../src/log.c
 	$(CC) $(CFLAGS) -o build/seccomp_filter_test seccomp_filter_test.c ../src/seccomp_bpf.c ../src/log.c
 setup:all
-	for d in hello jail empty execve hello_dynamic fd_inh mmap_bad mmap_good mmap_protexec mmap_self ptrace socket chroot dbl_chroot mount cpu_exh signal self_hash_match self_hash_mismatch; do mkdir -p "build/roots/$$d/bin"; done
+	for d in hello execve hello_dynamic fd_inh mmap_bad mmap_good mmap_protexec mmap_self ptrace socket chroot dbl_chroot mount cpu_exh signal self_hash_match self_hash_mismatch dynchain fdhigh isolation envargs exit42 segfault mprotect_exec mmap_file_exec mmap_file_rwx mmap_file_shared allocfail openmany privilege getids dyn_nolibs memfdexec mprotect_chain exit255 dyn_nolibc nonexec dynreaddir dyncpp dyndlopen dynthread; do mkdir -p "build/roots/$$d/bin"; done
 	cp build/hello_static build/roots/hello/bin/
-	cp build/hello_static build/roots/jail/bin/
-	cp build/hello_static build/roots/empty/bin/
 	cp build/payload_execve_replacement build/roots/execve/bin/
 	cp build/hello_static build/roots/execve/bin/target
 	cp build/hello_dynamic build/roots/hello_dynamic/bin/
@@ -45,5 +53,25 @@ setup:all
 	cp build/payload_signal_parent build/roots/signal/bin/
 	cp build/hello_static build/roots/self_hash_match/bin/
 	cp build/hello_static build/roots/self_hash_mismatch/bin/
+	cp build/payload_fds build/roots/fdhigh/bin/
+	cp build/payload_isolation build/roots/isolation/bin/
+	cp build/payload_env_args build/roots/envargs/bin/
+	cp build/payload_exit42 build/roots/exit42/bin/
+	cp build/payload_segfault build/roots/segfault/bin/
+	cp build/payload_mprotect_exec build/roots/mprotect_exec/bin/
+	cp build/payload_mmap_file_exec build/roots/mmap_file_exec/bin/
+	cp build/payload_mmap_file_rwx build/roots/mmap_file_rwx/bin/
+	cp build/payload_mmap_file_shared build/roots/mmap_file_shared/bin/
+	cp build/payload_alloc_fail build/roots/allocfail/bin/
+	cp build/payload_open_many build/roots/openmany/bin/
+	cp build/payload_privilege build/roots/privilege/bin/
+	cp build/payload_getids build/roots/getids/bin/
+	cp build/payload_dynamic_exec build/roots/dynchain/bin/
+	cp build/hello_dynamic build/roots/dyn_nolibs/bin/
+	cp build/payload_memfd_exec build/roots/memfdexec/bin/
+	cp build/payload_mprotect_chain build/roots/mprotect_chain/bin/
+	cp build/payload_exit255 build/roots/exit255/bin/
+	cp build/payload_exit42 build/roots/nonexec/bin/
+	chmod 0644 build/roots/nonexec/bin/payload_exit42
 	bash _setup_dynamic.sh
 clean:;rm -rf build/

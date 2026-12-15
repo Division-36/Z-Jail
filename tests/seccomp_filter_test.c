@@ -11,6 +11,7 @@
 #include <signal.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/ioctl.h>
 #include <sys/resource.h>
 #include "../include/z_jail.h"
 #include "../include/seccomp_bpf.h"
@@ -19,9 +20,10 @@ static int n_pass, n_fail;
 static void pass(const char *name) { n_pass++; printf("  %-40s PASS\n", name); }
 static void fail(const char *name, const char *reason) { n_fail++; printf("  %-40s FAIL: %s\n", name, reason); }
 
+static int g_dynamic = 0;
 static int setup_filter(void) {
     if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) < 0) return -1;
-    if (apply_whitelist() < 0) return -1;
+    if (apply_whitelist_profile(g_dynamic) < 0) return -1;
     return 0;
 }
 
@@ -85,6 +87,20 @@ static void do_mmap_good(void) {
     munmap(p, 4096);
 }
 static void do_write(void) { write(STDOUT_FILENO, "", 0); }
+static void do_uname(void) { static char buf[1024]; syscall(SYS_uname, buf); }
+static void do_mmap_file_exec(void) {
+    int fd = open("/proc/self/exe", O_RDONLY);
+    if (fd < 0) _exit(1);
+    void *p = mmap(NULL, 4096, PROT_READ|PROT_EXEC, MAP_PRIVATE, fd, 0);
+    if (p == MAP_FAILED) _exit(1);
+    munmap(p, 4096); close(fd);
+}
+static void do_mprotect_exec(void) {
+    void *p = mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
+    if (p != MAP_FAILED) { mprotect(p, 4096, PROT_READ|PROT_EXEC); munmap(p, 4096); }
+}
+static void do_ioctl_tcgets(void) { static char buf[128]; ioctl(STDOUT_FILENO, 0x802C542Au, buf); }
+static void do_ioctl_other(void) { static int v; ioctl(STDOUT_FILENO, 0x541B /*FIONREAD*/, &v); }
 static void do_prlimit64_high(void) {
     /* new_limit with zero low word but nonzero high word: a 32-bit-only
        NULL check lets this through (kernel then faults on dereference);
@@ -105,6 +121,16 @@ int main(void) {
     test_allowed("mmap good flags (MAP_PRIVATE|MAP_ANONYMOUS, RW)", do_mmap_good);
     test_blocked("prlimit64 nonzero high word", do_prlimit64_high);
     test_allowed("write", do_write);
+    /* dynamic profile: loader file mappings allowed, W^X still enforced */
+    g_dynamic = 1;
+    test_allowed("dynamic: uname", do_uname);
+    test_allowed("dynamic: getpid", do_getpid);
+    test_allowed("dynamic: mmap file PROT_EXEC", do_mmap_file_exec);
+    test_allowed("dynamic: ioctl TCGETS2", do_ioctl_tcgets);
+    test_blocked("dynamic: mmap anon PROT_EXEC", do_mmap_protexec);
+    test_blocked("dynamic: mprotect PROT_EXEC", do_mprotect_exec);
+    test_blocked("dynamic: ioctl FIONREAD", do_ioctl_other);
+    test_blocked("dynamic: socket still blocked", do_socket);
     printf("--- %d passed, %d failed ---\n", n_pass, n_fail);
     return n_fail > 0 ? 1 : 0;
 }
