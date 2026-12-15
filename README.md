@@ -214,21 +214,14 @@ The filter is verified independently by a standalone test
 (`tests/seccomp_filter_test.c`) that fork+execves test cases against
 a real `prctl(PR_SET_SECCOMP)` without needing root.
 
-**Dynamic targets (`--dynamic`, filter `dynamic-v1`).** The default profile
-rejects dynamically linked programs because `ld.so` must mmap ELF segments
-file-backed with `PROT_EXEC`. The opt-in `--dynamic` profile keeps the same
-syscall whitelist (plus a few informational calls: `getpid`, `getuid` family,
-`uname`, `getcwd`, `newfstatat`, `faccessat`, and `ioctl` restricted to
-`TCGETS`/`TCGETS2` for stdio `isatty` checks) and replaces the single `mmap`
-rule with two alternatives: anonymous mappings stay `PROT_EXEC`-free, while
-file-backed `MAP_PRIVATE` mappings may be executable (never `MAP_SHARED`,
-never anonymous, never `PROT_WRITE|PROT_EXEC` together). `mprotect` still
-cannot add `PROT_EXEC`, so writable memory can never become executable —
-executable memory only ever comes from a direct file mapping, which is
-exactly what a loader needs. Stage a target with
-`scripts/stage-dynamic.sh <binary> <root>` (copies the interpreter and
-`ldd`-resolved libraries into the root). Scope: single-threaded dynamically
-linked programs; threads remain bounded by `RLIMIT_NPROC=1`.
+**Dynamic targets (`--dynamic`).** For dynamically linked programs, pass
+`--dynamic` to enable seccomp with the `dynamic-v1` profile. The loader's
+file-backed `MAP_PRIVATE` segment mappings may be executable; everything
+else that could manufacture executable memory stays banned (anonymous
+exec, `MAP_SHARED`, RWX, `mprotect` adding `PROT_EXEC`), so W^X holds.
+Stage the target with `scripts/stage-dynamic.sh <binary> <root>` and keep
+the root read-only for the guest. Single-threaded programs only
+(`RLIMIT_NPROC=1`).
 
 ### Audit record
 After the child exits, the parent emits a JSON audit record conforming to a

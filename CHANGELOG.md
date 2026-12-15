@@ -3,12 +3,10 @@
 ## [Unreleased] - heading for 1.2.0
 
 ### Added
-- `--dynamic` seccomp profile (`dynamic-v1`): dynamically linked targets run
-  under seccomp. File-backed private ELF mappings may be executable;
-  anonymous executable memory and `mprotect`-to-exec remain banned (W^X
-  preserved). Stage targets with `scripts/stage-dynamic.sh`.
-- Scenario 18 (dynamic hello under `--dynamic`) and 8 dynamic-profile checks
-  in the standalone seccomp test (17 checks total).
+- `--dynamic` seccomp profile (`dynamic-v1`) for dynamically linked
+  targets; stage with `scripts/stage-dynamic.sh`.
+- 49 new scenarios (67 total) and unit tests for util/audit/emitter;
+  TLA+ models in `tests/formal/`, sanitizer-checked in CI.
 
 ### Fixed
 - `prlimit64` argument check now covers the full 64-bit value (landed on main
@@ -19,11 +17,9 @@
 - Audit records report the actual filter (`whitelist-v1`/`dynamic-v1`/`none`)
   and its real rule counts.
 - Release workflow runs smoke + standalone tests before packaging.
-- Unit tests for util/audit/seccomp-emitter, sanitizer/analyzer/coverage
-  script (`scripts/run_unit_checks.sh`), and TLA+ models in `tests/formal/`
-  (seccomp profiles, audit chain, layer ordering — TLC-verified).
-- Fixed a filter-buffer leak in the seccomp emitter and a shared-mapping
-  hole in the dynamic profile's anonymous mmap alternative.
+- Emitter filter-buffer leak; shared-mapping hole in the dynamic
+  profile's anonymous `mmap` alternative; concurrent audit writers could
+  fork the hash chain (now serialized with `flock`).
 
 ## [v1.1.0] - 2026-07-25
 

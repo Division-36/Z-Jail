@@ -48,14 +48,12 @@ mmap alt B: (flags & MAP_PRIVATE) set, MAP_SHARED clear, MAP_ANONYMOUS clear,
 mprotect : unchanged -- (prot & PROT_EXEC) == 0
 ```
 
-Executable memory can therefore only come from a direct file-backed private
-mapping (an ELF segment). Anonymous executable mappings and
-`mprotect`-to-executable remain banned, preserving W^X. Scope is
-single-threaded dynamically linked programs (`RLIMIT_NPROC=1` still applies;
-`pthread_create` is killed by the filter). Keep the dynamic rootfs
-read-only for the guest: file-backed exec trusts file provenance, so a
-guest-writable directory would let the guest execute files it wrote itself.
-Stage targets with `scripts/stage-dynamic.sh <binary> <root>`.
+Executable memory comes only from a direct file-backed private mapping
+(an ELF segment). Anonymous exec and `mprotect`-to-exec stay banned in
+both profiles. Threads are out of scope (`RLIMIT_NPROC=1`;
+`pthread_create` is killed). Stage with
+`scripts/stage-dynamic.sh <binary> <root>` and keep the root read-only
+for the guest — file exec trusts file provenance.
 
 The filter checks the architecture (`AUDIT_ARCH_X86_64`) first and rejects
 mismatches. For each whitelisted syscall number a comparison is emitted
