@@ -151,25 +151,34 @@ void axiom_blake2b_final(axiom_blake2b_ctx *ctx,
     }
 }
 
-int axiom_blake2b_file(const char *path,
-    uint8_t out[AXIOM_BLAKE2B_OUT_LEN])
+int axiom_blake2b_fd(int fd, uint8_t out[AXIOM_BLAKE2B_OUT_LEN])
 {
     axiom_blake2b_ctx ctx;
-    uint8_t buf[4096];
-    int fd;
+    uint8_t buf[65536];
     ssize_t n;
 
     axiom_blake2b_init(&ctx);
-    fd = open(path, O_RDONLY);
-    if (fd < 0) return -1;
-
-    while ((n = read(fd, buf, sizeof(buf))) > 0)
-        axiom_blake2b_update(&ctx, buf, (size_t)n);
-    close(fd);
+    for (;;) {
+        n = read(fd, buf, sizeof(buf));
+        if (n > 0) { axiom_blake2b_update(&ctx, buf, (size_t)n); continue; }
+        if (n < 0 && errno == EINTR) continue;
+        break;
+    }
     if (n < 0) return -1;
 
     axiom_blake2b_final(&ctx, out);
     return 0;
+}
+
+int axiom_blake2b_file(const char *path,
+    uint8_t out[AXIOM_BLAKE2B_OUT_LEN])
+{
+    int fd, r;
+    fd = open(path, O_RDONLY);
+    if (fd < 0) return -1;
+    r = axiom_blake2b_fd(fd, out);
+    close(fd);
+    return r;
 }
 
 void axiom_hex_encode(const uint8_t *in, size_t inlen, char *out)

@@ -1,7 +1,15 @@
 #include "z_jail.h"
 #include <sys/file.h>
 #include <sys/random.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
+#ifndef RESOLVE_NO_MAGICLINKS
+#define RESOLVE_NO_MAGICLINKS 0x02
+#endif
+#ifndef RESOLVE_IN_ROOT
+#define RESOLVE_IN_ROOT 0x10
+#endif
+struct zj_open_how { uint64_t flags, mode, resolve; };
 extern char **environ;
 #define CHILD_STACK_SIZE (1024*1024)
 
@@ -114,24 +122,81 @@ static void json_escape(const char *in,char *out,size_t outsz){
     }
     out[o]='\0';
 }
+static int make_pivot_name(char *out,size_t outsz){
+    uint32_t rnd[2];
+    if(getrandom(rnd,sizeof(rnd),0)!=sizeof(rnd))return -1;
+    if(snprintf(out,outsz,".pivot_old.%ld.%08x%08x",(long)getpid(),rnd[0],rnd[1])>=(int)outsz)return -1;
+    return 0;
+}
+
+/* Pre-5.6 fallback: a sacrificial clone performs the same pivot and
+   hashes the target by fd; its CPU is charged here, never to the guest. */
+static void fingerprint_via_hasher_clone(sandbox_config *cfg,char file_hash_hex[65]){
+    int pfd[2]; pid_t pid; char frame[33]; ssize_t got=0; sandbox_config hcfg; void *stack;
+    snprintf(file_hash_hex,65,"unavailable");
+    if(pipe2(pfd,O_CLOEXEC)<0)return;
+    hcfg=*cfg;
+    if(make_pivot_name(hcfg.pivot_old_name,sizeof(hcfg.pivot_old_name))<0){close(pfd[0]);close(pfd[1]);return;}
+    hcfg.report_fd=pfd[1];
+    stack=malloc(CHILD_STACK_SIZE);
+    if(!stack){close(pfd[0]);close(pfd[1]);return;}
+    pid=clone(hash_run,(char*)stack+CHILD_STACK_SIZE,
+        CLONE_NEWNS|CLONE_NEWPID|CLONE_NEWNET|CLONE_NEWIPC|CLONE_NEWUTS|SIGCHLD,&hcfg);
+    if(pid<0){free(stack);close(pfd[0]);close(pfd[1]);return;}
+    close(pfd[1]);
+    while(got<33){
+        ssize_t r=read(pfd[0],frame+got,33-(size_t)got);
+        if(r<0&&errno==EINTR)continue;
+        if(r<=0)break;
+        got+=r;
+    }
+    close(pfd[0]);
+    {int st;while(waitpid(pid,&st,0)<0&&errno==EINTR)continue;}
+    free(stack);
+    if(got==33&&frame[0]=='H')axiom_hex_encode((uint8_t*)frame+1,32,file_hash_hex);
+}
+
 int main(int argc,char**argv){
     sandbox_config cfg;char*self_hash_hex=NULL;axiom_audit*audit=NULL;
     int pipe_fds[2];pid_t child_pid;int status;long long start_ns,end_ns;
     void*child_stack;axiom_verdict verdict;char audit_json[8192];
     uint8_t file_hash[32];char file_hash_hex[65];char audit_path[4096];
-    char target_path[4096];char exec_json[1024];char root_json[1024];int audit_len=-1;int audit_failed=0;
+    char exec_json[1024];char root_json[1024];int audit_len=-1;int audit_failed=0;
     const char*exe_name;int quiet;int no_audit;
     /* A file-size limit must surface as a clean audit-write failure
        below, not as SIGXFSZ killing the parent mid-record. */
     signal(SIGXFSZ, SIG_IGN);
     if(parse_args(argc,argv,&cfg,&self_hash_hex,&quiet,&no_audit)<0)return 1;
     {int r=do_self_hash(self_hash_hex);if(r<0){return r==-2?3:2;}}
-    /* Fingerprint the target as it exists inside the jail (root/exec_path),
-       computed before clone so the guest cannot swap the file afterwards. */
-    {const char *ep=cfg.exec_path;while(*ep=='/')ep++;
-     if(snprintf(target_path,sizeof(target_path),"%s/%s",cfg.root_path,ep)<(int)sizeof(target_path)
-        && axiom_blake2b_file(target_path,file_hash)==0)axiom_hex_encode(file_hash,32,file_hash_hex);
-     else snprintf(file_hash_hex,sizeof(file_hash_hex),"unavailable");}
+    /* Fingerprint the target as the guest resolves it (jail semantics),
+       computed by the parent before clone, and only when a consumer
+       exists (the audit record, or the verbose debug line). */
+    {const int fingerprint_consumed=(!no_audit&&!quiet)||axiom_log_level>=LOG_DEBUG;
+     snprintf(file_hash_hex,sizeof(file_hash_hex),"unavailable");
+     if(fingerprint_consumed){
+        const char *ep=cfg.exec_path;while(*ep=='/')ep++;
+        int rootfd=open(cfg.root_path,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+        if(rootfd>=0){
+#ifdef SYS_openat2
+            struct zj_open_how how;
+            int fd;
+            memset(&how,0,sizeof(how));
+            how.flags=O_RDONLY|O_CLOEXEC|O_NONBLOCK;
+            how.resolve=RESOLVE_IN_ROOT|RESOLVE_NO_MAGICLINKS;
+            fd=(int)syscall(SYS_openat2,rootfd,ep,&how,sizeof(how));
+            if(fd>=0){struct stat st;
+                if(fstat(fd,&st)==0&&S_ISREG(st.st_mode)&&axiom_blake2b_fd(fd,file_hash)==0)
+                    axiom_hex_encode(file_hash,32,file_hash_hex);
+                close(fd);
+            } else if(errno==ENOSYS||errno==EINVAL||errno==EPERM){
+                fingerprint_via_hasher_clone(&cfg,file_hash_hex);
+            }
+#else
+            fingerprint_via_hasher_clone(&cfg,file_hash_hex);
+#endif
+            close(rootfd);
+        }
+     }}
     exe_name=strrchr(cfg.exec_path,'/');exe_name=exe_name?exe_name+1:cfg.exec_path;
     if(snprintf(audit_path,sizeof(audit_path),"build/audits/%s.audit.json",exe_name)>=(int)sizeof(audit_path)){
         fprintf(stderr,"z_jail: audit path too long\n");return 1;}
@@ -145,10 +210,7 @@ int main(int argc,char**argv){
     axiom_log(LOG_DEBUG,"parent: audit=%s fingerprint=%s\n",audit?audit_path:"(disabled)",file_hash_hex);
     /* Unique pivot_old name per run (host pid + kernel randomness,
        generated pre-clone: getpid() inside the child would be 1). */
-    { uint32_t rnd[2];
-      if(getrandom(rnd,sizeof(rnd),0)!=sizeof(rnd)){fprintf(stderr,"z_jail: getrandom failed\n");return 1;}
-      if(snprintf(cfg.pivot_old_name,sizeof(cfg.pivot_old_name),
-            ".pivot_old.%ld.%08x%08x",(long)getpid(),rnd[0],rnd[1])>=(int)sizeof(cfg.pivot_old_name))return 1; }
+    if(make_pivot_name(cfg.pivot_old_name,sizeof(cfg.pivot_old_name))<0){fprintf(stderr,"z_jail: getrandom failed\n");return 1;}
     if(pipe2(pipe_fds,O_CLOEXEC)<0){perror("pipe2");return 1;}
     cfg.report_fd=pipe_fds[1];
     child_stack=malloc(CHILD_STACK_SIZE);if(!child_stack){perror("malloc");return 1;}

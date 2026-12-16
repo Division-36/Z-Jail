@@ -158,3 +158,39 @@ int child_run(void *arg)
     execve(cfg->exec_path,cfg->exec_argv,cfg->exec_envp);
     _exit(AXIOM_CHILD_ERR_EXEC);
 }
+
+/* Fingerprint fallback for kernels without openat2 (<5.6): performs the
+   identical pivot, then hashes the target by fd with jail resolution and
+   reports one 33-byte frame ('H'+digest or 'U') on the report pipe. Runs
+   no guest code, sets no RLIMIT_CPU (hash CPU is charged here, never to
+   the guest), and never execs. */
+int hash_run(void *arg)
+{
+    sandbox_config *cfg = (sandbox_config *)arg;
+    unsigned char frame[33];
+    int fd;
+    struct stat st;
+    (void)prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
+    memset(frame, 0, sizeof(frame));
+    frame[0] = 'U';
+    scrub_fds(cfg->report_fd);
+    if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) < 0) goto out;
+    if (pivot_into(cfg->root_path, cfg->pivot_old_name) < 0) goto out;
+    fd = open(cfg->exec_path, O_RDONLY|O_CLOEXEC|O_NONBLOCK);
+    if (fd < 0) goto out;
+    if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode)
+        || axiom_blake2b_fd(fd, frame + 1) < 0) { close(fd); goto out; }
+    close(fd);
+    frame[0] = 'H';
+out:
+    {
+        size_t done = 0;
+        while (done < sizeof(frame)) {
+            ssize_t w = write(cfg->report_fd, frame + done, sizeof(frame) - done);
+            if (w < 0 && errno == EINTR) continue;
+            if (w <= 0) break;
+            done += (size_t)w;
+        }
+    }
+    _exit(0);
+}

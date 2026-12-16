@@ -19,3 +19,4 @@ typedef struct {
 } sandbox_config;
 
 int child_run(void *arg);
+int hash_run(void *arg); /* pre-5.6 fingerprint fallback entry (see z_jail.c) */

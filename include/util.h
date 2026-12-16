@@ -15,6 +15,7 @@ void axiom_blake2b_final(axiom_blake2b_ctx *restrict ctx,
     uint8_t out[AXIOM_BLAKE2B_OUT_LEN]);
 int axiom_blake2b_file(const char *restrict path,
     uint8_t out[AXIOM_BLAKE2B_OUT_LEN]);
+int axiom_blake2b_fd(int fd, uint8_t out[AXIOM_BLAKE2B_OUT_LEN]);
 void axiom_hex_encode(const uint8_t *restrict in, size_t inlen,
     char *restrict out);
 int axiom_hex_decode(const char *restrict in, uint8_t *restrict out,
