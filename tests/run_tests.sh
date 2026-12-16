@@ -184,5 +184,14 @@ ln -s /tmp/zj_linktest/victimdir /tmp/zj_linktest/work/build
 (cd /tmp/zj_linktest/work && timeout -k 2 20 "$Z" --root="$D/roots/hello" --seccomp-enforce -- bin/hello_static </dev/null >/dev/null 2>&1); e=$?
 if skip_if "$e" "scenario 74: audit intermediate symlink refused"; then :; elif [[ $e -eq 1 && ! -e /tmp/zj_linktest/victimdir/audits ]]; then pass "scenario 74: audit intermediate symlink refused"; else fail "scenario 74: audit intermediate symlink refused" "ec=$e"; fi
 rm -rf /tmp/zj_linktest
+rm -f "$SELF/../build/audits/tool.audit.json"
+(cd "$SELF/.." && timeout -k 2 20 "$Z" --root="$D/roots/abslink" --seccomp-enforce -- bin/tool >/dev/null 2>&1); e=$?
+if skip_if "$e" "scenario 75: fingerprint follows jail symlink"; then :; elif [[ $e -ne 42 ]]; then fail "scenario 75: fingerprint follows jail symlink" "ec=$e (want 42)"
+elif AUDIT_FILE="$SELF/../build/audits/tool.audit.json" TARGET_FILE="$D/roots/abslink/usr/bin/tool" python3 -c "
+import json,hashlib,os
+rec=json.loads(open(os.environ['AUDIT_FILE']).readlines()[-1])
+want=hashlib.blake2b(open(os.environ['TARGET_FILE'],'rb').read(),digest_size=32).hexdigest()
+assert rec['content_fingerprint']==want, (rec['content_fingerprint'],want)
+"; then pass "scenario 75: fingerprint follows jail symlink"; else fail "scenario 75: fingerprint follows jail symlink" "fingerprint mismatch"; fi
 echo;echo "=== $P passed, $F failed, $S skipped ==="
 if [[ $F -gt 0 ]]; then exit $F; elif [[ $S -gt 0 ]]; then echo "refusing to pass with $S skipped scenarios (run as root)"; exit 2; else exit 0; fi

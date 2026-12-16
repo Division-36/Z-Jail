@@ -39,7 +39,7 @@ audit_unit_test:build/.stamp audit_unit_test.c ../src/audit.c ../src/util.c ../s
 seccomp_emitter_test:build/.stamp seccomp_emitter_test.c ../src/seccomp_bpf.c ../src/log.c ../include/*.h
 	$(CC) -O2 -g -I../include -Wl,--wrap=prctl -o build/seccomp_emitter_test seccomp_emitter_test.c ../src/seccomp_bpf.c ../src/log.c
 setup:all
-	for d in hello execve hello_dynamic fd_inh mmap_bad mmap_good mmap_protexec mmap_self ptrace socket chroot dbl_chroot mount cpu_exh signal self_hash_match self_hash_mismatch dynchain fdhigh isolation envargs exit42 segfault mprotect_exec mmap_file_exec mmap_file_rwx mmap_file_shared allocfail openmany privilege getids dyn_nolibs memfdexec mprotect_chain exit255 dyn_nolibc nonexec dynreaddir dyncpp dyndlopen dynthread spin dynclosefrom dynopenat2; do mkdir -p "build/roots/$$d/bin"; done
+	for d in hello execve hello_dynamic fd_inh mmap_bad mmap_good mmap_protexec mmap_self ptrace socket chroot dbl_chroot mount cpu_exh signal self_hash_match self_hash_mismatch dynchain fdhigh isolation envargs exit42 segfault mprotect_exec mmap_file_exec mmap_file_rwx mmap_file_shared allocfail openmany privilege getids dyn_nolibs memfdexec mprotect_chain exit255 dyn_nolibc nonexec dynreaddir dyncpp dyndlopen dynthread spin dynclosefrom dynopenat2 abslink; do mkdir -p "build/roots/$$d/bin"; done
 	cp build/hello_static build/roots/hello/bin/
 	cp build/payload_execve_replacement build/roots/execve/bin/
 	cp build/hello_static build/roots/execve/bin/target
@@ -80,5 +80,8 @@ setup:all
 	cp build/payload_exit42 build/roots/nonexec/bin/
 	chmod 0644 build/roots/nonexec/bin/payload_exit42
 	cp build/payload_spin build/roots/spin/bin/
+	mkdir -p build/roots/abslink/usr/bin
+	cp build/payload_exit42 build/roots/abslink/usr/bin/tool
+	ln -sf /usr/bin/tool build/roots/abslink/bin/tool
 	bash _setup_dynamic.sh
 clean:;rm -rf build/
