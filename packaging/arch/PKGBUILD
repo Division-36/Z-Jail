@@ -1,0 +1,23 @@
+# Maintainer: Ziad Salah <ziad@example.com>
+pkgname=zjail
+pkgver=1.2.0
+pkgrel=1
+pkgdesc="Multi-layer sandbox for native code execution on Linux (seven isolation layers)"
+arch=('x86_64')
+url="https://github.com/Division-36/Z-Jail"
+license=('MIT')
+makedepends=('gcc' 'make')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/Division-36/Z-Jail/archive/refs/tags/v$pkgver.tar.gz")
+# Set from the signed release tarball at submission time.
+sha256sums=('SKIP')
+
+build() {
+    cd "$srcdir/Z-Jail-$pkgver"
+    make
+}
+
+package() {
+    cd "$srcdir/Z-Jail-$pkgver"
+    make install DESTDIR="$pkgdir" PREFIX=/usr
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

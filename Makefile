@@ -30,14 +30,15 @@ clean:
 build_id:
 	@printf "Build ID: Z-Jail/$(ZJAIL_VERSION)\n"
 
+PREFIX ?= /usr/local
 install: z_jail
-	mkdir -p $(DESTDIR)/usr/local/bin $(DESTDIR)/usr/local/share/man/man1
-	cp z_jail $(DESTDIR)/usr/local/bin/
-	cp man/z_jail.1 $(DESTDIR)/usr/local/share/man/man1/
+	mkdir -p $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/share/man/man1
+	cp z_jail $(DESTDIR)$(PREFIX)/bin/
+	cp man/z_jail.1 $(DESTDIR)$(PREFIX)/share/man/man1/
 
 uninstall:
-	rm -f $(DESTDIR)/usr/local/bin/z_jail
-	rm -f $(DESTDIR)/usr/local/share/man/man1/z_jail.1
+	rm -f $(DESTDIR)$(PREFIX)/bin/z_jail
+	rm -f $(DESTDIR)$(PREFIX)/share/man/man1/z_jail.1
 
 dist: z_jail
 	mkdir -p _dist
