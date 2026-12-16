@@ -17,6 +17,7 @@ typedef struct {
 } axiom_audit;
 
 axiom_audit *axiom_audit_open(const char *path);
+int axiom_audit_reload_locked(axiom_audit *audit); /* caller holds the flock */
 int axiom_audit_write(axiom_audit *audit,
     const char *table, const char *json);
 int axiom_audit_close(axiom_audit *audit);

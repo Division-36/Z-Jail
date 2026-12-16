@@ -46,71 +46,156 @@ struct open_how { uint64_t flags; uint64_t mode; uint64_t resolve; };
 static const char AXIOM_GENESIS_HASH[65] =
     "0000000000000000000000000000000000000000000000000000000000000000";
 
-/* Read the last complete line of an existing audit file and record its
- * BLAKE2b-256 hex digest as prev_hash. This anchors the hash chain to the
- * current tail so the next record we append commits to it. Any failure (no
- * file, empty file, unreadable) leaves the genesis (all-zero) anchor in place. */
-/* The caller holds an exclusive flock on fd (see axiom_audit_open), so the
-   tail read here and the subsequent append are atomic w.r.t. other writers:
-   two concurrent processes cannot both anchor to the same predecessor. */
-static void audit_load_prev_hash(axiom_audit *audit, int fd)
+static int read_exact_at(int fd, void *buf, size_t len, off_t off)
 {
-    static uint8_t buf[65536];
-    axiom_blake2b_ctx ctx;
-    uint8_t digest[AXIOM_BLAKE2B_OUT_LEN];
-    off_t size, want;
-    ssize_t rd;
-    size_t start, end;
-
-    memcpy(audit->prev_hash_hex, AXIOM_GENESIS_HASH, sizeof(AXIOM_GENESIS_HASH));
-
-    size = lseek(fd, 0, SEEK_END);
-    if (size <= 0) return;
-
-    want = (size < (off_t)sizeof(buf)) ? size : (off_t)sizeof(buf);
-    rd = 0;
-    while (rd < want) {
-        ssize_t r = pread(fd, buf + rd, (size_t)(want - rd), size - want + rd);
+    size_t done = 0;
+    while (done < len) {
+        ssize_t r = pread(fd, (uint8_t *)buf + done, len - done, off + (off_t)done);
         if (r < 0 && errno == EINTR) continue;
-        if (r <= 0) break;
-        rd += r;
+        if (r <= 0) return -1;
+        done += (size_t)r;
     }
-    /* A tail not terminated by '\n' is a partial record: flag it so the
-       next append terminates that line instead of merging into it. */
-    if (rd > 0 && buf[rd-1] != '\n') audit->needs_newline = 1;
-    if (rd <= 0) return;
-
-    end = (size_t)rd;
-    while (end > 0 && (buf[end-1] == '\n' || buf[end-1] == '\r')) end--;
-    if (end == 0) return;
-    start = end;
-    while (start > 0 && buf[start-1] != '\n') start--;
-
-    axiom_blake2b_init(&ctx);
-    axiom_blake2b_update(&ctx, buf + start, end - start);
-    axiom_blake2b_final(&ctx, digest);
-    axiom_hex_encode(digest, AXIOM_BLAKE2B_OUT_LEN, audit->prev_hash_hex);
+    return 0;
 }
 
-static int audit_open_fd(const char *path)
+/* Anchor prev_hash to the last complete line of the audit file: hash the
+ * full line (streaming, backward chunk scan, no size cap) so a long last
+ * line anchors correctly instead of hashing a suffix. Returns 0 on success
+ * (genesis for an empty/newline-only file), -1 on I/O error. Resets
+ * needs_newline and the genesis anchor on entry (reload-safe). The caller
+ * must hold the exclusive flock on fd (see axiom_audit_open), so the tail
+ * read and the subsequent append are atomic w.r.t. other writers. */
+static int audit_load_prev_hash(axiom_audit *audit, int fd)
 {
-    int fd;
+    uint8_t buf[8192];
+    axiom_blake2b_ctx ctx;
+    uint8_t digest[AXIOM_BLAKE2B_OUT_LEN];
+    off_t size, pos, end, line_start;
+    uint8_t last = 0;
+
+    memcpy(audit->prev_hash_hex, AXIOM_GENESIS_HASH, sizeof(AXIOM_GENESIS_HASH));
+    audit->needs_newline = 0;
+
+    size = lseek(fd, 0, SEEK_END);
+    if (size < 0) return -1;
+    if (size == 0) return 0;
+
+    if (read_exact_at(fd, &last, 1, size - 1) < 0) return -1;
+    if (last != '\n') audit->needs_newline = 1;
+
+    /* effective_end: one past the last byte that is not '\r'/'\n'. */
+    end = size;
+    while (end > 0) {
+        off_t want = end < (off_t)sizeof(buf) ? end : (off_t)sizeof(buf);
+        off_t chunk = end - want;
+        off_t i;
+        if (read_exact_at(fd, buf, (size_t)want, chunk) < 0) return -1;
+        for (i = want - 1; i >= 0; i--) {
+            if (buf[i] != '\n' && buf[i] != '\r') { end = chunk + i + 1; goto have_end; }
+        }
+        end = chunk;
+    }
+    return 0; /* file of only newlines: genesis anchor stands */
+have_end:
+
+    /* line_start: one past the last '\n' before effective_end (or 0). */
+    line_start = 0;
+    pos = end;
+    while (pos > 0) {
+        off_t want = pos < (off_t)sizeof(buf) ? pos : (off_t)sizeof(buf);
+        off_t chunk = pos - want;
+        off_t i;
+        if (read_exact_at(fd, buf, (size_t)want, chunk) < 0) return -1;
+        for (i = want - 1; i >= 0; i--) {
+            if (buf[i] == '\n') { line_start = chunk + i + 1; goto have_start; }
+        }
+        pos = chunk;
+    }
+have_start:
+
+    axiom_blake2b_init(&ctx);
+    pos = line_start;
+    while (pos < end) {
+        off_t want = (end - pos) < (off_t)sizeof(buf) ? (end - pos) : (off_t)sizeof(buf);
+        if (read_exact_at(fd, buf, (size_t)want, pos) < 0) return -1;
+        axiom_blake2b_update(&ctx, buf, (size_t)want);
+        pos += want;
+    }
+    axiom_blake2b_final(&ctx, digest);
+    axiom_hex_encode(digest, AXIOM_BLAKE2B_OUT_LEN, audit->prev_hash_hex);
+    return 0;
+}
+
+/* Open (creating if needed) the audit file by walking its parent
+ * components from a pinned dirfd: each component is opened with
+ * O_NOFOLLOW from its pinned parent, so a symlink component fails closed
+ * before anything is created through it, on every kernel >= 5.4. The
+ * final file is opened relative to the pinned parent directory. */
+static int audit_open_pinned(const char *path)
+{
+    char *copy, *slash, *base, *p;
+    int cur, fd, saved;
+    copy = strdup(path);
+    if (!copy) return -1;
+    slash = strrchr(copy, '/');
+    base = slash ? slash + 1 : copy;
+
+    if (slash && slash != copy) {
+        *slash = '\0';
+        cur = open(path[0] == '/' ? "/" : ".", O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+        if (cur < 0) { saved = errno; free(copy); errno = saved; return -1; }
+        p = copy;
+        if (*p == '/') p++;
+        while (*p) {
+            char *next = strchr(p, '/');
+            size_t clen = next ? (size_t)(next - p) : strlen(p);
+            char comp[256];
+            int nf;
+            if (clen == 0) { p = next + 1; continue; }
+            if (clen >= sizeof(comp)) { close(cur); free(copy); errno = ENAMETOOLONG; return -1; }
+            memcpy(comp, p, clen);
+            comp[clen] = '\0';
+            nf = openat(cur, comp, O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+            if (nf < 0 && errno == ENOENT) {
+                if (mkdirat(cur, comp, 0700) < 0 && errno != EEXIST) {
+                    saved = errno; close(cur); free(copy); errno = saved; return -1;
+                }
+                nf = openat(cur, comp, O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+            }
+            if (nf < 0) { saved = errno; close(cur); free(copy); errno = saved; return -1; }
+            close(cur);
+            cur = nf;
+            if (!next) break;
+            p = next + 1;
+        }
+    } else if (slash == copy) {
+        cur = open("/", O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+        if (cur < 0) { saved = errno; free(copy); errno = saved; return -1; }
+    } else {
+        cur = open(".", O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+        if (cur < 0) { saved = errno; free(copy); errno = saved; return -1; }
+    }
+
 #ifdef AXIOM_USE_OPENAT2
-    struct open_how how;
-    memset(&how, 0, sizeof(how));
-    how.flags   = (uint64_t)(O_RDWR|O_CREAT|O_APPEND|O_CLOEXEC);
-    how.mode    = 0600;
-    how.resolve = RESOLVE_NO_SYMLINKS;
-    fd = (int)syscall(SYS_openat2, AT_FDCWD, path, &how, sizeof(how));
-    if (fd >= 0) return fd;
-    if (errno != ENOSYS && errno != EINVAL && errno != EPERM)
-        return -1;
-    /* Kernel/seccomp does not support openat2: fall back below. NOTE the
-       fallback only guards the final component (O_NOFOLLOW), unlike
-       RESOLVE_NO_SYMLINKS which rejects symlinks in every component. */
-    axiom_log(LOG_WARN, "audit: openat2 unavailable, falling back to O_NOFOLLOW for %s\n", path);
+    {
+        struct open_how how;
+        memset(&how, 0, sizeof(how));
+        how.flags   = (uint64_t)(O_RDWR|O_CREAT|O_APPEND|O_CLOEXEC);
+        how.mode    = 0600;
+        how.resolve = RESOLVE_NO_SYMLINKS;
+        fd = (int)syscall(SYS_openat2, cur, base, &how, sizeof(how));
+        if (fd >= 0) { close(cur); free(copy); return fd; }
+        if (errno != ENOSYS && errno != EINVAL && errno != EPERM) {
+            saved = errno; close(cur); free(copy); errno = saved; return -1;
+        }
+        axiom_log(LOG_WARN, "audit: openat2 unavailable, falling back to O_NOFOLLOW for %s\n", path);
+    }
 #endif
-    fd = open(path, O_RDWR|O_CREAT|O_APPEND|O_NOFOLLOW|O_CLOEXEC, 0600);
+    fd = openat(cur, base, O_RDWR|O_CREAT|O_APPEND|O_NOFOLLOW|O_CLOEXEC, 0600);
+    saved = errno;
+    close(cur);
+    free(copy);
+    errno = saved;
     return fd;
 }
 
@@ -140,7 +225,6 @@ static int audit_set_append_only(int fd)
 axiom_audit *axiom_audit_open(const char *path)
 {
     axiom_audit *audit;
-    const char *slash;
 
     audit = calloc(1, sizeof(*audit));
     if (!audit) return NULL;
@@ -148,27 +232,7 @@ axiom_audit *axiom_audit_open(const char *path)
     audit->path = strdup(path);
     if (!audit->path) { free(audit); return NULL; }
 
-    slash = strrchr(path, '/');
-    if (slash) {
-        /* Create every parent component (e.g. build/ then build/audits/)
-           so auditing also works from a fresh working directory. */
-        char *dir = strndup(path, (size_t)(slash - path));
-        if (dir) {
-            char *p;
-            for (p = dir; *p; p++) {
-                if (*p == '/' && p != dir) {
-                    *p = '\0';
-                    if (mkdir(dir, 0700) < 0 && errno != EEXIST) { /* log below via open */ }
-                    *p = '/';
-                }
-            }
-            if (mkdir(dir, 0700) < 0 && errno != EEXIST)
-                axiom_log(LOG_WARN, "audit: cannot create directory %s: %s\n", dir, strerror(errno));
-            free(dir);
-        }
-    }
-
-    audit->fd = audit_open_fd(path);
+    audit->fd = audit_open_pinned(path);
     if (audit->fd < 0) {
         axiom_log(LOG_ERROR, "audit: cannot open %s: %s\n", path, strerror(errno));
         free(audit->path); free(audit); return NULL;
@@ -176,18 +240,33 @@ axiom_audit *axiom_audit_open(const char *path)
 
     /* Serialize writers for the handle's whole lifetime (released on
        close): load-then-append must be atomic or concurrent runs with
-       the same basename would fork the hash chain. */
+       the same basename would fork the hash chain. Callers that only
+       need the append critical section may drop and retake this lock
+       around their work (see axiom_audit_reload_locked). */
     if (flock(audit->fd, LOCK_EX) < 0) {
         axiom_log(LOG_ERROR, "audit: cannot lock %s: %s\n", path, strerror(errno));
         close(audit->fd);
         free(audit->path); free(audit); return NULL;
     }
-    audit_load_prev_hash(audit, audit->fd);
+    if (audit_load_prev_hash(audit, audit->fd) < 0) {
+        axiom_log(LOG_ERROR, "audit: cannot load tail of %s: %s\n", path, strerror(errno));
+        close(audit->fd);
+        free(audit->path); free(audit); return NULL;
+    }
 
     fchmod(audit->fd, 0600);
     audit->append_only = audit_set_append_only(audit->fd);
     audit->start_time = time(NULL);
     return audit;
+}
+
+/* Reload prev_hash from the file tail. The caller must hold the audit
+ * flock (axiom_audit_open takes it; z_jail drops and retakes it around
+ * the guest lifetime). Returns 0 on success, -1 on I/O error. */
+int axiom_audit_reload_locked(axiom_audit *audit)
+{
+    if (!audit || audit->fd < 0) return -1;
+    return audit_load_prev_hash(audit, audit->fd);
 }
 
 int axiom_audit_write(axiom_audit *audit, const char *table, const char *json)

@@ -1,4 +1,5 @@
 #include "z_jail.h"
+#include <sys/file.h>
 #include <sys/random.h>
 #include <sys/wait.h>
 extern char **environ;
@@ -136,6 +137,11 @@ int main(int argc,char**argv){
         fprintf(stderr,"z_jail: audit path too long\n");return 1;}
     audit=no_audit?NULL:axiom_audit_open(audit_path);
     if(!no_audit&&!audit){fprintf(stderr,"z_jail: cannot open audit log %s (use --no-audit to disable auditing)\n",audit_path);return 1;}
+    /* Narrow the audit lock to the append critical section: the guest
+       runs without it; load+format+write+sync re-acquire it below. */
+    if(audit){int u;
+        while((u=flock(audit->fd,LOCK_UN))<0&&errno==EINTR)continue;
+        if(u<0){axiom_log(LOG_ERROR,"parent: audit unlock failed\n");axiom_audit_close(audit);return 1;}}
     axiom_log(LOG_DEBUG,"parent: audit=%s fingerprint=%s\n",audit?audit_path:"(disabled)",file_hash_hex);
     /* Unique pivot_old name per run (host pid + kernel randomness,
        generated pre-clone: getpid() inside the child would be 1). */
@@ -154,6 +160,11 @@ int main(int argc,char**argv){
     {char ready=0;ssize_t r;do{r=read(pipe_fds[0],&ready,1);}while(r<0&&errno==EINTR);(void)r;}close(pipe_fds[0]);
     status=0;while(waitpid(child_pid,&status,0)<0&&errno==EINTR)continue;free(child_stack);end_ns=axiom_epoch_ns();
     verdict=(WIFEXITED(status)&&WEXITSTATUS(status)==0)?AXIOM_VERDICT_DETERMINISTIC:AXIOM_VERDICT_REJECT;
+    if(audit&&!quiet){
+        int l;
+        while((l=flock(audit->fd,LOCK_EX))<0&&errno==EINTR)continue;
+        if(l<0||axiom_audit_reload_locked(audit)<0){axiom_log(LOG_ERROR,"parent: audit relock/reload failed\n");audit_failed=1;}
+    }
     const char*prev_hash=audit?audit->prev_hash_hex:
         "0000000000000000000000000000000000000000000000000000000000000000";
     {const char *filter_name=!cfg.seccomp_enforce?"none":(cfg.seccomp_dynamic?"dynamic-v1":"whitelist-v1");
@@ -176,7 +187,7 @@ int main(int argc,char**argv){
         ,filter_name,wl_size,arg_size,cfg.timeout_sec,cfg.as_limit/(1024ULL*1024ULL),root_json,file_hash_hex
         ,(audit && audit->append_only) ? "true" : "false",prev_hash);}
     if(audit_len<0||audit_len>=(int)sizeof(audit_json)){axiom_log(LOG_ERROR,"audit: record too large, not written\n");audit_failed=1;}
-    else if(!quiet&&audit&&axiom_audit_write(audit,"sessions",audit_json)<0){axiom_log(LOG_ERROR,"parent: audit write failed\n");audit_failed=1;}
+    else if(!audit_failed&&!quiet&&audit&&axiom_audit_write(audit,"sessions",audit_json)<0){axiom_log(LOG_ERROR,"parent: audit write failed\n");audit_failed=1;}
     axiom_audit_close(audit);
     /* An enabled-but-unwritten audit record is an operator-visible
        failure: exit 1 instead of the child's code (unless --no-audit). */
