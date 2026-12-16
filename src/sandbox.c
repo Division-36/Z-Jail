@@ -1,31 +1,55 @@
 #include "z_jail.h"
 #include <sys/resource.h>
 #include <sys/mount.h>
+#include <sys/stat.h>
 #include <dirent.h>
 #include <grp.h>
 #include <linux/securebits.h>
 #include <linux/limits.h>
 
-static int pivot_into(const char *new_root)
+static int pivot_into(const char *new_root, const char *name)
 {
-    char put_old[PATH_MAX];
-    if (snprintf(put_old, sizeof(put_old), "%s/.pivot_old", new_root) >= (int)sizeof(put_old))
-        { axiom_log(LOG_ERROR,"pivot: root path too long\n"); return -1; }
-    if (mkdir(put_old,0755)<0 && errno!=EEXIST)
-        { axiom_log(LOG_ERROR,"pivot: mkdir %s: %s\n",put_old,strerror(errno)); return -1; }
+    char put_old[PATH_MAX];  /* host path: "<new_root>/<used>" */
+    char used[128];          /* basename actually used (name, or name.<n>) */
+    char guest_old[160];     /* "/<used>" — valid only after pivot_root */
+    int created = 0, attempt, n;
+    struct stat st;
+    if (!name || !*name || strchr(name, '/')) return -1; /* parent-generated; defence in depth */
+    for (attempt = 0; attempt < 8; attempt++) {
+        n = (attempt == 0) ? snprintf(used, sizeof(used), "%s", name)
+                           : snprintf(used, sizeof(used), "%s.%d", name, attempt);
+        if (n < 0 || n >= (int)sizeof(used)) return -1;
+        n = snprintf(put_old, sizeof(put_old), "%s/%s", new_root, used);
+        if (n < 0 || n >= (int)sizeof(put_old)) return -1;
+        if (mkdir(put_old, 0755) == 0) { created = 1; break; }
+        if (errno == EEXIST) continue;   /* collision: next suffix changes the name */
+        if (errno == EROFS) break;       /* read-only root: fallback below */
+        axiom_log(LOG_ERROR,"pivot: mkdir %s: %s\n",put_old,strerror(errno));
+        return -1;
+    }
+    if (!created) {
+        if (errno != EROFS) return -1;   /* collisions exhausted: fail closed */
+        /* Read-only-root fallback: the operator pre-created the fixed
+           name; use it iff it already exists as a directory. */
+        if (snprintf(used, sizeof(used), ".pivot_old") >= (int)sizeof(used)) return -1;
+        if (snprintf(put_old, sizeof(put_old), "%s/.pivot_old", new_root) >= (int)sizeof(put_old)) return -1;
+        if (stat(put_old, &st) < 0 || !S_ISDIR(st.st_mode)) return -1;
+    }
+    n = snprintf(guest_old, sizeof(guest_old), "/%s", used);
+    if (n < 0 || n >= (int)sizeof(guest_old)) { if (created) rmdir(put_old); return -1; }
     if (mount(NULL,"/",NULL,MS_REC|MS_PRIVATE,NULL)<0)
-        { axiom_log(LOG_ERROR,"pivot: make-rprivate: %s\n",strerror(errno)); return -1; }
+        { axiom_log(LOG_ERROR,"pivot: make-rprivate: %s\n",strerror(errno)); if (created) rmdir(put_old); return -1; }
     if (mount(new_root,new_root,NULL,MS_BIND|MS_REC,NULL)<0)
-        { axiom_log(LOG_ERROR,"pivot: bind mount: %s\n",strerror(errno)); return -1; }
+        { axiom_log(LOG_ERROR,"pivot: bind mount: %s\n",strerror(errno)); if (created) rmdir(put_old); return -1; }
     if (syscall(SYS_pivot_root,new_root,put_old)<0)
-        { axiom_log(LOG_ERROR,"pivot: pivot_root: %s\n",strerror(errno)); return -1; }
+        { axiom_log(LOG_ERROR,"pivot: pivot_root: %s\n",strerror(errno)); if (created) rmdir(put_old); return -1; }
     if (chdir("/")<0)
         { axiom_log(LOG_ERROR,"pivot: chdir /: %s\n",strerror(errno)); return -1; }
     /* Fail closed: a failed detach would leave the host root mounted
-       inside the jail under /.pivot_old, reachable by the guest. */
-    if (umount2("/.pivot_old",MNT_DETACH)<0)
+       inside the jail, reachable by the guest. */
+    if (umount2(guest_old,MNT_DETACH)<0)
         { axiom_log(LOG_ERROR,"pivot: umount: %s\n",strerror(errno)); return -1; }
-    rmdir("/.pivot_old");
+    rmdir(guest_old); /* unchecked: fails EROFS in the read-only fallback, as before */
     return 0;
 }
 
@@ -63,23 +87,46 @@ static int drop_caps(void)
 
 static void scrub_fds(int keep)
 {
-    /* Close every inherited fd above stderr except the report pipe. The
-       /proc/self/fd scan covers fds the fixed 3..1023 loop used to miss;
-       fall back to that loop if /proc is unavailable in this namespace. */
-    DIR *d = opendir("/proc/self/fd");
-    if (d) {
-        int dfd = dirfd(d);
-        struct dirent *de;
-        while ((de = readdir(d)) != NULL) {
-            int fd;
-            if (de->d_name[0] == '.') continue;
-            fd = atoi(de->d_name);
-            if (fd > 2 && fd != keep && fd != dfd) close(fd);
-        }
-        closedir(d);
-        return;
+    /* Close every inherited fd above stderr except the report pipe.
+       close_range(2) first (kernel >= 5.9): two ranges bracket keep so it
+       is never inside a closed range -- keep==3 (closed stderr) starts
+       the upper range at 4, preserving the report pipe. Fallbacks:
+       /proc/self/fd scan (error-checked), then a loop bounded by the
+       inherited soft RLIMIT_NOFILE (scrub runs before it is lowered). */
+#ifdef SYS_close_range
+    {
+        unsigned int first_hi = keep >= 3 ? (unsigned int)keep + 1U : 3U;
+        int ok = 1;
+        if (keep > 3 && syscall(SYS_close_range, 3U, (unsigned int)keep - 1U, 0U) < 0) ok = 0;
+        if (ok && syscall(SYS_close_range, first_hi, ~0U, 0U) < 0) ok = 0;
+        if (ok) return;
     }
-    { int i; for (i = 3; i < 1024; i++) if (i != keep) close(i); }
+#endif
+    {
+        DIR *d = opendir("/proc/self/fd");
+        if (d) {
+            int dfd = dirfd(d);
+            struct dirent *de;
+            while ((de = readdir(d)) != NULL) {
+                int fd;
+                if (de->d_name[0] == '.') continue;
+                fd = atoi(de->d_name);
+                if (fd > 2 && fd != keep && fd != dfd) close(fd);
+            }
+            {
+                int scan_err = (errno != 0);
+                closedir(d);
+                if (!scan_err) return;
+            }
+        }
+    }
+    {
+        struct rlimit rl;
+        rlim_t lim = 1024, i;
+        if (getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur > 3 && rl.rlim_cur != RLIM_INFINITY)
+            lim = rl.rlim_cur;
+        for (i = 3; i < lim; i++) if ((int)i != keep) close((int)i);
+    }
 }
 
 int child_run(void *arg)
@@ -99,7 +146,7 @@ int child_run(void *arg)
     if(setrlimit(RLIMIT_NPROC,&rl)<0){_exit(AXIOM_CHILD_ERR_SETUP);}
     axiom_log(LOG_DEBUG,"child: rlimits + fd scrub done\n");
     if(prctl(PR_SET_DUMPABLE,0,0,0,0)<0){_exit(AXIOM_CHILD_ERR_SETUP);}
-    if(pivot_into(cfg->root_path)<0){_exit(AXIOM_CHILD_ERR_PERM);}
+    if(pivot_into(cfg->root_path, cfg->pivot_old_name)<0){_exit(AXIOM_CHILD_ERR_PERM);}
     axiom_log(LOG_DEBUG,"child: pivot_root done\n");
     if(prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0)<0){_exit(AXIOM_CHILD_ERR_SETUP);}
     if(drop_caps()<0){_exit(AXIOM_CHILD_ERR_CAP);}

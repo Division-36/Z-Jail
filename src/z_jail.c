@@ -1,4 +1,5 @@
 #include "z_jail.h"
+#include <sys/random.h>
 #include <sys/wait.h>
 extern char **environ;
 #define CHILD_STACK_SIZE (1024*1024)
@@ -136,6 +137,12 @@ int main(int argc,char**argv){
     audit=no_audit?NULL:axiom_audit_open(audit_path);
     if(!no_audit&&!audit){fprintf(stderr,"z_jail: cannot open audit log %s (use --no-audit to disable auditing)\n",audit_path);return 1;}
     axiom_log(LOG_DEBUG,"parent: audit=%s fingerprint=%s\n",audit?audit_path:"(disabled)",file_hash_hex);
+    /* Unique pivot_old name per run (host pid + kernel randomness,
+       generated pre-clone: getpid() inside the child would be 1). */
+    { uint32_t rnd[2];
+      if(getrandom(rnd,sizeof(rnd),0)!=sizeof(rnd)){fprintf(stderr,"z_jail: getrandom failed\n");return 1;}
+      if(snprintf(cfg.pivot_old_name,sizeof(cfg.pivot_old_name),
+            ".pivot_old.%ld.%08x%08x",(long)getpid(),rnd[0],rnd[1])>=(int)sizeof(cfg.pivot_old_name))return 1; }
     if(pipe2(pipe_fds,O_CLOEXEC)<0){perror("pipe2");return 1;}
     cfg.report_fd=pipe_fds[1];
     child_stack=malloc(CHILD_STACK_SIZE);if(!child_stack){perror("malloc");return 1;}
