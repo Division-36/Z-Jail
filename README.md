@@ -478,14 +478,6 @@ relative.
 
 ---
 
-## Error monitoring
-
-[![BugSnag](https://img.shields.io/badge/BugSnag-17364B?style=for-the-badge&logo=bugsnag&logoColor=white)](https://www.bugsnag.com)
-
-Error reports for Division-36 projects are monitored with BugSnag on its free open-source plan.
-
----
-
 ## License
 
 **MIT** — see `LICENSE` for the full text.
