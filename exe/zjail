@@ -1,0 +1,11 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "../lib/zjail"
+
+begin
+  exec Zjail.binary_path, *ARGV
+rescue Errno::ENOENT => e
+  warn "zjail: #{e.message}"
+  exit 127
+end

@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zjail"
+version = "1.2.0"
+description = "Python interface for Z-Jail, a multi-layer Linux sandbox for native code"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Ziad Salah" }]
+keywords = ["sandbox", "seccomp", "namespaces", "security"]
+
+[project.scripts]
+zjail = "zjail.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["zjail*"]
+
+[tool.setuptools.package-data]
+zjail = ["_bin/z_jail"]
