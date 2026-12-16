@@ -252,5 +252,10 @@ rec=json.loads(open(os.environ['AUDIT_FILE']).readlines()[-1])
 assert rec['executable']=='bin/café', repr(rec['executable'])
 "; then pass "scenario 83: valid UTF-8 path round-trips"; else fail "scenario 83: valid UTF-8 path round-trips" "audit mismatch"; fi
 rm -f "$D/roots/exit42/bin/café" "$SELF/../build/audits/café.audit.json"
+out=$(timeout -k 2 20 "$Z" --root="$D/roots/hello_dynamic" --seccomp-enforce -- bin/hello_dynamic </dev/null 2>&1 >/dev/null); e=$?
+if skip_if "$e" "scenario 84: static profile refuses dynamic target with hint"; then :; elif [[ $e -eq 1 && $out == *"--dynamic"* ]]; then pass "scenario 84: static profile refuses dynamic target with hint"; else fail "scenario 84: static profile refuses dynamic target with hint" "ec=$e out='$out'"; fi
+test_ec "scenario 85: --profile=auto selects dynamic" 0 --profile=auto --root="$D/roots/hello_dynamic" -- bin/hello_dynamic
+test_ec "scenario 86: --profile=auto selects static" 0 --profile=auto --root="$D/roots/hello" -- bin/hello_static
+test_ec "scenario 87: --profile=bogus rejected" 1 --profile=bogus --root="$D/roots/hello" -- bin/hello_static
 echo;echo "=== $P passed, $F failed, $S skipped ==="
 if [[ $F -gt 0 ]]; then exit $F; elif [[ $S -gt 0 ]]; then echo "refusing to pass with $S skipped scenarios (run as root)"; exit 2; else exit 0; fi
