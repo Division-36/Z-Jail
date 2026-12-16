@@ -1,0 +1,179 @@
+openapi: 3.1.0
+info:
+  title: Z-Jail Sandbox API
+  version: 0.1.0-draft
+  description: >
+    Draft specification for a local HTTP wrapper around the z_jail CLI.
+    The CLI and the audit record schema (z-jail.audit/v1) are implemented;
+    this HTTP service is planned. Field semantics mirror the CLI flags
+    in README.md and the audit fields in docs/AUDIT_SCHEMA.md.
+  contact:
+    name: Division-36
+    url: https://github.com/Division-36
+  license:
+    name: MIT
+servers:
+  - url: http://127.0.0.1:8080
+    description: Local wrapper service (draft)
+paths:
+  /v1/runs:
+    post:
+      summary: Run a target inside the sandbox
+      operationId: createRun
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunRequest'
+      responses:
+        '200':
+          description: The sandbox run completed (exit_code carries the guest result)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunResult'
+        '400':
+          description: Invalid request or profile/target mismatch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/audits/{run_id}:
+    get:
+      summary: Fetch the audit record for a run
+      operationId: getAudit
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Audit record (z-jail.audit/v1)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditRecord'
+        '404':
+          description: Unknown run id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /healthz:
+    get:
+      summary: Health check
+      operationId: healthz
+      responses:
+        '200':
+          description: Service is up
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    const: ok
+components:
+  schemas:
+    RunRequest:
+      type: object
+      required: [root, argv]
+      properties:
+        root:
+          type: string
+          description: Server-side identifier or path of a staged root filesystem
+        argv:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          description: In-jail executable path followed by its arguments
+        profile:
+          type: string
+          enum: [none, static, dynamic, auto]
+          default: none
+          description: none = unfiltered (namespaces and capability drop only); static = whitelist-v1; dynamic = dynamic-v1; auto = PT_INTERP-based selection
+        timeout_sec:
+          type: integer
+          minimum: 1
+          maximum: 3600
+          description: CPU time limit in seconds (CLI default 30)
+        as_mb:
+          type: integer
+          minimum: 16
+          maximum: 8192
+          description: Address-space limit in MiB (CLI default 256)
+        self_hash:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Expected BLAKE2b-256 of the z_jail binary itself
+        quiet:
+          type: boolean
+          default: false
+        no_audit:
+          type: boolean
+          default: false
+    RunResult:
+      type: object
+      required: [exit_code]
+      properties:
+        exit_code:
+          type: integer
+          description: Guest exit code, or 1 when killed by signal / refused pre-launch
+        verdict:
+          type: string
+          enum: [DETERMINISTIC, REJECT, UNCERTAIN, null]
+        duration_ns:
+          type: integer
+          format: int64
+        content_fingerprint:
+          type: string
+          description: BLAKE2b-256 hex of the staged in-jail target, or "unavailable"
+        audit_ref:
+          type: string
+          nullable: true
+          description: Run id usable with GET /v1/audits/{run_id}; null when no_audit
+        stdout:
+          type: string
+        stderr:
+          type: string
+    AuditRecord:
+      type: object
+      required: [schema, build_id, timestamp, duration_ns, executable, verdict, exit_code]
+      properties:
+        schema:
+          type: string
+          const: z-jail.audit/v1
+        build_id:
+          type: string
+        timestamp:
+          type: integer
+          format: int64
+          description: Unix epoch seconds
+        duration_ns:
+          type: integer
+          format: int64
+        executable:
+          type: string
+        verdict:
+          type: string
+          enum: [DETERMINISTIC, REJECT, UNCERTAIN]
+        exit_code:
+          type: integer
+          description: Guest exit code, negative signal number, or -1 when unobtainable
+        content_fingerprint:
+          type: string
+        prev_hash:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
