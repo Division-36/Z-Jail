@@ -1,0 +1,51 @@
+{
+  "$schema": "https://fundingjson.org/schema/v1.1.1.json",
+  "version": "v1.1.1",
+  "entity": {
+    "type": "individual",
+    "role": "maintainer",
+    "name": "Ziad Salah",
+    "email": "zs.01117875692@gmail.com",
+    "description": "Independent security researcher in Giza, Egypt, building small, auditable, dependency-free security tooling for FOSS deployment.",
+    "webpageUrl": {
+      "url": "https://github.com/Zierax"
+    }
+  },
+  "projects": [
+    {
+      "guid": "z-jail",
+      "name": "Z-Jail",
+      "description": "Lightweight multi-layer Linux sandbox for untrusted native code: namespaces, pivot_root, NO_NEW_PRIVS, capability dropping, seccomp-BPF whitelist and a BLAKE2b-256 hashed audit trail. ~81 KiB, C99, zero external dependencies.",
+      "webpageUrl": {
+        "url": "https://github.com/Division-36/Z-Jail"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/Division-36/Z-Jail"
+      },
+      "licenses": ["spdx:MIT"],
+      "tags": ["sandbox", "linux", "security", "seccomp", "isolation", "c99"]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "bank",
+        "type": "bank",
+        "address": "",
+        "description": "Direct bank transfer. Contact me by email for details."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "security-maintenance",
+        "status": "active",
+        "name": "Security maintenance and hardening",
+        "description": "One year of maintenance for Z-Jail: fuzzing, expanded test scenarios, release signing, documentation for adopters and maintainer time.",
+        "amount": 10000,
+        "currency": "USD",
+        "frequency": "yearly",
+        "channels": ["bank"]
+      }
+    ]
+  }
+}

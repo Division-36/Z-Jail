@@ -592,3 +592,14 @@ relative.
 
 *Z-Jail was built on WSL2 (Kali Linux, GCC 15.2.0), targeting Linux 5.4+.*
 *Maintained by [Division-36](https://github.com/Division-36). Report issues at the [issue tracker](https://github.com/Division-36/Z-Jail/issues).*
+
+--- 
+## Support
+
+<a href="https://www.cppdepend.com/" target="_blank">
+  <img src="https://www.cppdepend.com/images/cppdepend-logo.png" alt="CppDepend Logo" width="200">
+</a>
+
+Z-Jail is supported by [CppDepend](https://www.cppdepend.com/).
+Error monitoring by BugSnag: [![BugSnag](https://img.shields.io/badge/BugSnag-Error%20Monitoring-17364B?style=for-the-badge&logo=bugsnag&logoColor=white)](https://www.bugsnag.com)
+
