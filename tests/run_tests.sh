@@ -113,7 +113,7 @@ assert n >= 2, 'need at least 2 records'
 PY
 then pass "scenario 35: audit hash-chain verifies"; else fail "scenario 35: audit hash-chain verifies" "python check failed"; fi
 v=$("$Z" --version 2>/dev/null); want="Z-Jail/$(cat "$SELF/../VERSION")"
-if [[ $v = "$want" ]]; then pass "scenario 36: --version matches VERSION file"; else fail "scenario 36: --version matches VERSION file" "got '$v' want '$want'"; fi
+if [[ $v = "$want" ]] && grep -q "^version = \"$(cat "$SELF/../VERSION")\"" "$SELF/../pyproject.toml"; then pass "scenario 36: --version matches VERSION file"; else fail "scenario 36: --version matches VERSION file" "got '$v' want '$want' (or pyproject out of sync)"; fi
 if "$Z" --help 2>/dev/null | grep -q -- '--dynamic'; then pass "scenario 37: --help lists --dynamic"; else fail "scenario 37: --help lists --dynamic" "flag missing"; fi
 test_ec "scenario 38: unknown flag rejected" 1 --bogus
 test_ec "scenario 39: missing target rejected" 1 --root="$D/roots/hello"
