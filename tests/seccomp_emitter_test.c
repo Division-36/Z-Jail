@@ -61,11 +61,12 @@ static void metrics(int dynamic, int expect_entries, int expect_len){
 
 int main(void){
 	printf("=== Seccomp Emitter Test ===\n");
-	check("static size == 24", axiom_whitelist_size == 24);
-	metrics(0, 24, 87);
-	check("dynamic size == 41", axiom_whitelist_dynamic_size == 41);
+	check("static size == 25", axiom_whitelist_size == 25);
+	check("static arg rules == 4", axiom_arg_rules_size == 4);
+	metrics(0, 25, 90);
+	check("dynamic size == 42", axiom_whitelist_dynamic_size == 42);
 	check("dynamic arg rules == 12", axiom_dynamic_arg_rules_size == 12);
-	metrics(1, 41, 0);
+	metrics(1, 42, 163);
 	printf("--- %d passed, %d failed ---\n", n_pass, n_fail);
 	free(g_copy);
 	return n_fail > 0 ? 1 : 0;

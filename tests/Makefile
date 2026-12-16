@@ -11,7 +11,8 @@ PAYLOADS:=hello_static payload_chroot_escape payload_cpu_exhaust\
   payload_segfault payload_mprotect_exec payload_mmap_file_exec\
   payload_mmap_file_rwx payload_mmap_file_shared payload_alloc_fail\
   payload_open_many payload_privilege payload_dynamic_exec payload_getids\
-  payload_memfd_exec payload_mprotect_chain payload_exit255 payload_spin
+  payload_memfd_exec payload_mprotect_chain payload_exit255 payload_spin\
+  payload_sigxfsz payload_sigterm42 payload_blockfifo
 DYN_PAYLOADS:=hello_dynamic payload_readdir payload_dlopen payload_closefrom payload_openat2
 .PHONY:all clean setup
 all: build/.stamp $(PAYLOADS) $(DYN_PAYLOADS) payload_fd_inherited_read_dyn payload_pthread payload_cpp blake2b_known seccomp_filter_test util_unit_test audit_unit_test seccomp_emitter_test
@@ -39,7 +40,7 @@ audit_unit_test:build/.stamp audit_unit_test.c ../src/audit.c ../src/util.c ../s
 seccomp_emitter_test:build/.stamp seccomp_emitter_test.c ../src/seccomp_bpf.c ../src/log.c ../include/*.h
 	$(CC) -O2 -g -I../include -Wl,--wrap=prctl -o build/seccomp_emitter_test seccomp_emitter_test.c ../src/seccomp_bpf.c ../src/log.c
 setup:all
-	for d in hello execve hello_dynamic fd_inh mmap_bad mmap_good mmap_protexec mmap_self ptrace socket chroot dbl_chroot mount cpu_exh signal self_hash_match self_hash_mismatch dynchain fdhigh isolation envargs exit42 segfault mprotect_exec mmap_file_exec mmap_file_rwx mmap_file_shared allocfail openmany privilege getids dyn_nolibs memfdexec mprotect_chain exit255 dyn_nolibc nonexec dynreaddir dyncpp dyndlopen dynthread spin dynclosefrom dynopenat2 abslink; do mkdir -p "build/roots/$$d/bin"; done
+	for d in hello execve hello_dynamic fd_inh mmap_bad mmap_good mmap_protexec mmap_self ptrace socket chroot dbl_chroot mount cpu_exh signal self_hash_match self_hash_mismatch dynchain fdhigh isolation envargs exit42 segfault mprotect_exec mmap_file_exec mmap_file_rwx mmap_file_shared allocfail openmany privilege getids dyn_nolibs memfdexec mprotect_chain exit255 dyn_nolibc nonexec dynreaddir dyncpp dyndlopen dynthread spin dynclosefrom dynopenat2 abslink sigxfsz sigterm42 blockfifo; do mkdir -p "build/roots/$$d/bin"; done
 	cp build/hello_static build/roots/hello/bin/
 	cp build/payload_execve_replacement build/roots/execve/bin/
 	cp build/hello_static build/roots/execve/bin/target
@@ -80,6 +81,10 @@ setup:all
 	cp build/payload_exit42 build/roots/nonexec/bin/
 	chmod 0644 build/roots/nonexec/bin/payload_exit42
 	cp build/payload_spin build/roots/spin/bin/
+	cp build/payload_sigxfsz build/roots/sigxfsz/bin/
+	cp build/payload_sigterm42 build/roots/sigterm42/bin/
+	cp build/payload_blockfifo build/roots/blockfifo/bin/
+	@test -p build/roots/blockfifo/bin/blockfifo || mkfifo build/roots/blockfifo/bin/blockfifo
 	mkdir -p build/roots/abslink/usr/bin
 	cp build/payload_exit42 build/roots/abslink/usr/bin/tool
 	ln -sf /usr/bin/tool build/roots/abslink/bin/tool

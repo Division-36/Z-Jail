@@ -193,5 +193,64 @@ rec=json.loads(open(os.environ['AUDIT_FILE']).readlines()[-1])
 want=hashlib.blake2b(open(os.environ['TARGET_FILE'],'rb').read(),digest_size=32).hexdigest()
 assert rec['content_fingerprint']==want, (rec['content_fingerprint'],want)
 "; then pass "scenario 75: fingerprint follows jail symlink"; else fail "scenario 75: fingerprint follows jail symlink" "fingerprint mismatch"; fi
+test_ok "scenario 76: guest inherits bare SIGXFSZ disposition" "$D/roots/sigxfsz" bin/payload_sigxfsz
+rm -f "$SELF/../build/audits/payload_spin.audit.json"
+(cd "$SELF/.." && exec "$Z" --root="$D/roots/spin" --seccomp-enforce --timeout-sec=30 -- bin/payload_spin </dev/null >/dev/null 2>&1) & zp=$!
+sleep 0.5; kill -TERM $zp; wait $zp; e=$?
+if skip_if "$e" "scenario 77: SIGTERM forwarded, escalation after grace"; then :; elif [[ $e -ne 1 ]]; then fail "scenario 77: SIGTERM forwarded, escalation after grace" "ec=$e (want 1)"
+elif AUDIT_FILE="$SELF/../build/audits/payload_spin.audit.json" python3 -c "
+import json,os
+rec=json.loads(open(os.environ['AUDIT_FILE']).readlines()[-1])
+assert rec['verdict']=='REJECT' and rec['exit_code']==-9, rec
+"; then pass "scenario 77: SIGTERM forwarded, escalation after grace"; else fail "scenario 77: SIGTERM forwarded, escalation after grace" "audit mismatch"; fi
+rm -f "$SELF/../build/audits/payload_sigterm42.audit.json"
+(cd "$SELF/.." && exec "$Z" --root="$D/roots/sigterm42" --seccomp-enforce -- bin/payload_sigterm42 </dev/null >/dev/null 2>&1) & zp=$!
+sleep 0.5; kill -TERM $zp; wait $zp; e=$?
+if skip_if "$e" "scenario 78: handler guest exits 42, verdict REJECT"; then :; elif [[ $e -ne 42 ]]; then fail "scenario 78: handler guest exits 42, verdict REJECT" "ec=$e (want 42)"
+elif AUDIT_FILE="$SELF/../build/audits/payload_sigterm42.audit.json" python3 -c "
+import json,os
+rec=json.loads(open(os.environ['AUDIT_FILE']).readlines()[-1])
+assert rec['verdict']=='REJECT' and rec['exit_code']==42, rec
+"; then pass "scenario 78: handler guest exits 42, verdict REJECT"; else fail "scenario 78: handler guest exits 42, verdict REJECT" "audit mismatch"; fi
+python3 -c 'import signal,os,sys; signal.signal(signal.SIGCHLD,signal.SIG_IGN); os.execv(sys.argv[1],sys.argv[1:])' "$Z" --root="$D/roots/exit42" --seccomp-enforce -- bin/payload_exit42 >/dev/null 2>&1; e=$?
+if skip_if "$e" "scenario 79: SIGCHLD-IGN launcher still reaps guest"; then :; elif [[ $e -eq 42 ]]; then pass "scenario 79: SIGCHLD-IGN launcher still reaps guest"; else fail "scenario 79: SIGCHLD-IGN launcher still reaps guest" "ec=$e (want 42)"; fi
+"$Z" --root="$D/roots/blockfifo" --seccomp-enforce -- bin/payload_blockfifo </dev/null >/dev/null 2>&1 & zp=$!
+sleep 0.5; gp=$(pgrep -P $zp | head -1)
+kill -9 $zp 2>/dev/null; wait $zp 2>/dev/null
+gone=0
+if [ -n "$gp" ]; then for i in $(seq 1 20); do kill -0 $gp 2>/dev/null || { gone=1; break; }; sleep 0.1; done; fi
+if [ -n "$gp" ] && [ $gone -eq 0 ]; then kill -9 $gp 2>/dev/null; fi
+if [ -z "$gp" ]; then fail "scenario 80: parent SIGKILL reaps guest via PDEATHSIG" "no guest pid found"
+elif [ $gone -eq 1 ]; then pass "scenario 80: parent SIGKILL reaps guest via PDEATHSIG"
+else fail "scenario 80: parent SIGKILL reaps guest via PDEATHSIG" "guest $gp still alive"; fi
+badname=$(printf 'bad\001name')
+cp "$D/roots/exit42/bin/payload_exit42" "$D/roots/exit42/bin/$badname"
+rm -f "$SELF/../build/audits/$badname.audit.json"
+(cd "$SELF/.." && timeout -k 2 20 "$Z" --root="$D/roots/exit42" --seccomp-enforce -- "bin/$badname" >/dev/null 2>&1); e=$?
+if skip_if "$e" "scenario 81: control-char path round-trips in audit"; then :; elif [[ $e -ne 42 ]]; then fail "scenario 81: control-char path round-trips in audit" "ec=$e (want 42)"
+elif BADNAME="$badname" python3 -c "
+import json,glob,os
+cands=glob.glob('build/audits/bad*.json')
+assert cands, 'no audit file'
+rec=json.loads(open(cands[0]).readlines()[-1])
+assert rec['executable']=='bin/'+os.environ['BADNAME'], repr(rec['executable'])
+"; then pass "scenario 81: control-char path round-trips in audit"; else fail "scenario 81: control-char path round-trips in audit" "audit mismatch"; fi
+rm -f "$D/roots/exit42/bin/$badname" "$SELF/../build/audits/$badname.audit.json"
+badname=$(printf 'bad\377name')
+cp "$D/roots/exit42/bin/payload_exit42" "$D/roots/exit42/bin/$badname"
+rm -f "$SELF/../build/audits/$badname.audit.json"
+timeout -k 2 20 "$Z" --root="$D/roots/exit42" --seccomp-enforce -- "bin/$badname" </dev/null >/dev/null 2>&1; e=$?
+if skip_if "$e" "scenario 82: invalid UTF-8 path refused pre-launch"; then :; elif [[ $e -eq 1 && ! -e "$SELF/../build/audits/$badname.audit.json" ]]; then pass "scenario 82: invalid UTF-8 path refused pre-launch"; else fail "scenario 82: invalid UTF-8 path refused pre-launch" "ec=$e"; fi
+rm -f "$D/roots/exit42/bin/$badname"
+cp "$D/roots/exit42/bin/payload_exit42" "$D/roots/exit42/bin/café"
+rm -f "$SELF/../build/audits/café.audit.json"
+(cd "$SELF/.." && timeout -k 2 20 "$Z" --root="$D/roots/exit42" --seccomp-enforce -- "bin/café" >/dev/null 2>&1); e=$?
+if skip_if "$e" "scenario 83: valid UTF-8 path round-trips"; then :; elif [[ $e -ne 42 ]]; then fail "scenario 83: valid UTF-8 path round-trips" "ec=$e (want 42)"
+elif AUDIT_FILE="$SELF/../build/audits/café.audit.json" python3 -c "
+import json,os
+rec=json.loads(open(os.environ['AUDIT_FILE']).readlines()[-1])
+assert rec['executable']=='bin/café', repr(rec['executable'])
+"; then pass "scenario 83: valid UTF-8 path round-trips"; else fail "scenario 83: valid UTF-8 path round-trips" "audit mismatch"; fi
+rm -f "$D/roots/exit42/bin/café" "$SELF/../build/audits/café.audit.json"
 echo;echo "=== $P passed, $F failed, $S skipped ==="
 if [[ $F -gt 0 ]]; then exit $F; elif [[ $S -gt 0 ]]; then echo "refusing to pass with $S skipped scenarios (run as root)"; exit 2; else exit 0; fi
