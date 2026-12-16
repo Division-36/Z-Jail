@@ -13,6 +13,32 @@ struct zj_open_how { uint64_t flags, mode, resolve; };
 extern char **environ;
 #define CHILD_STACK_SIZE (1024*1024)
 
+static const char help_text[] =
+    "Usage: z_jail --root=<dir> [options] -- <program> [args...]\n"
+    "\n"
+    "Options:\n"
+    "  --root=<dir>          sandbox root filesystem (required; space form accepted)\n"
+    "  --seccomp-enforce     enable the static seccomp whitelist (whitelist-v1)\n"
+    "  --dynamic             enable the dynamic-v1 profile for dynamically\n"
+    "                        linked targets (implies seccomp; stage libs with\n"
+    "                        scripts/stage-dynamic.sh)\n"
+    "  --profile=auto        enforce the profile matching the target (dynamic\n"
+    "                        if it carries a PT_INTERP segment, otherwise static)\n"
+    "  --timeout-sec=<s>     CPU time limit in seconds (1-3600, default 30)\n"
+    "  --as-mb=<mb>          address-space limit in MiB (16-8192, default 256)\n"
+    "  --self-hash=<hex>     verify z_jail itself by BLAKE2b-256 (64 hex chars)\n"
+    "  --quiet               suppress audit record output\n"
+    "  --no-audit            disable audit file creation entirely\n"
+    "  --verbose             enable debug logging\n"
+    "  --version             show build ID and exit\n"
+    "  --help                show this help and exit\n"
+    "\n"
+    "Notes:\n"
+    "  With --seccomp-enforce and a dynamically linked target, z_jail refuses\n"
+    "  before launch and suggests --dynamic. Parent SIGINT/SIGTERM/SIGHUP are\n"
+    "  forwarded to the guest (2 s grace, then SIGKILL); an enabled audit\n"
+    "  record that cannot be written exits 1.\n";
+
 static int parse_bounded(const char *s,unsigned long long lo,unsigned long long hi,unsigned long long *out){
     char *end=NULL; unsigned long long v;
     if(!s||!*s)return -1;
@@ -24,7 +50,7 @@ static int parse_bounded(const char *s,unsigned long long lo,unsigned long long 
 static int parse_args(int argc,char**argv,sandbox_config*cfg,char**self_hash_hex,int *quiet,int *no_audit)
 {
     int i,cmd_start=-1; *self_hash_hex=NULL; *quiet=0; *no_audit=0;
-    cfg->root_path=NULL;cfg->seccomp_enforce=0;cfg->seccomp_dynamic=0;cfg->timeout_sec=30;cfg->as_limit=256ULL*1024*1024;cfg->sigchld_ign=0;cfg->parent_host_pid=0;
+    cfg->root_path=NULL;cfg->seccomp_enforce=0;cfg->seccomp_dynamic=0;cfg->seccomp_auto=0;cfg->timeout_sec=30;cfg->as_limit=256ULL*1024*1024;cfg->sigchld_ign=0;cfg->parent_host_pid=0;
     for(i=1;i<argc;i++){
         if(strcmp(argv[i],"--")==0){cmd_start=i+1;break;}
         if(strncmp(argv[i],"--root=",7)==0){
@@ -37,6 +63,14 @@ static int parse_args(int argc,char**argv,sandbox_config*cfg,char**self_hash_hex
         }
         else if(strcmp(argv[i],"--seccomp-enforce")==0)cfg->seccomp_enforce=1;
         else if(strcmp(argv[i],"--dynamic")==0){cfg->seccomp_dynamic=1;cfg->seccomp_enforce=1;}
+        else if(strncmp(argv[i],"--profile=",10)==0){
+            if(strcmp(argv[i]+10,"auto")!=0){fprintf(stderr,"--profile: invalid value (only 'auto' is supported)\n");return -1;}
+            cfg->seccomp_auto=1;
+        }
+        else if(strcmp(argv[i],"--profile")==0){
+            if(i+1>=argc||strcmp(argv[++i],"auto")!=0){fprintf(stderr,"--profile: invalid value (only 'auto' is supported)\n");return -1;}
+            cfg->seccomp_auto=1;
+        }
         else if(strncmp(argv[i],"--self-hash=",12)==0){
             if(argv[i][12]=='\0'){fprintf(stderr,"--self-hash requires a non-empty value\n");return -1;}
             *self_hash_hex=argv[i]+12;
@@ -68,7 +102,7 @@ static int parse_args(int argc,char**argv,sandbox_config*cfg,char**self_hash_hex
         else if(strcmp(argv[i],"--quiet")==0)*quiet=1;
         else if(strcmp(argv[i],"--no-audit")==0)*no_audit=1;
         else if(strcmp(argv[i],"--verbose")==0)axiom_log_level=LOG_DEBUG;
-        else if(strcmp(argv[i],"--help")==0){printf("Usage: z_jail --root=<dir> [--seccomp-enforce] [--dynamic] [--timeout-sec=<s>] [--as-mb=<mb>] [--self-hash=<hex>] [--quiet] [--no-audit] [--verbose] -- <program> [args...]\n");exit(0);}
+        else if(strcmp(argv[i],"--help")==0){fputs(help_text,stdout);exit(0);}
         else if(strcmp(argv[i],"--version")==0){printf("%s\n",ZJAIL_BUILD_ID);exit(0);}
         else if(argv[i][0]=='-'){fprintf(stderr,"unknown: %s\n",argv[i]);return -1;}
         else{cmd_start=i;break;}
@@ -181,6 +215,56 @@ static void fingerprint_via_hasher_clone(sandbox_config *cfg,char file_hash_hex[
     if(got==33&&frame[0]=='H')axiom_hex_encode((uint8_t*)frame+1,32,file_hash_hex);
 }
 
+static int read_at_exact(int fd,void *buf,size_t len,off_t off){
+    size_t done=0;
+    while(done<len){
+        ssize_t r=pread(fd,(unsigned char*)buf+done,len-done,off+(off_t)done);
+        if(r<0&&errno==EINTR)continue;
+        if(r<=0)return -1;
+        done+=(size_t)r;
+    }
+    return 0;
+}
+
+/* 1 when the jail-resolved target carries a PT_INTERP segment, else 0
+   (any unreadable/malformed/non-64-bit-LE input counts as not dynamic,
+   so detection can only ever add a hint or select the dynamic profile
+   for a target that really declares an interpreter). */
+static int target_is_dynamic(sandbox_config *cfg){
+    unsigned char eh[64]; int rootfd, fd, ret=0;
+    const char *ep=cfg->exec_path; while(*ep=='/')ep++;
+    rootfd=open(cfg->root_path,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+    if(rootfd<0)return 0;
+#ifdef SYS_openat2
+    {struct zj_open_how how;
+     memset(&how,0,sizeof(how));
+     how.flags=O_RDONLY|O_CLOEXEC|O_NONBLOCK;
+     how.resolve=RESOLVE_IN_ROOT|RESOLVE_NO_MAGICLINKS;
+     fd=(int)syscall(SYS_openat2,rootfd,ep,&how,sizeof(how));}
+#else
+    fd=-1;
+#endif
+    close(rootfd);
+    if(fd<0)return 0;
+    if(read_at_exact(fd,eh,sizeof(eh),0)==0
+       &&eh[0]==0x7f&&eh[1]=='E'&&eh[2]=='L'&&eh[3]=='F'&&eh[4]==2&&eh[5]==1){
+        uint64_t phoff; uint16_t phentsize, phnum, i;
+        memcpy(&phoff,eh+32,8);
+        memcpy(&phentsize,eh+54,2);
+        memcpy(&phnum,eh+56,2);
+        if(phoff>0&&phentsize>=32&&phnum>0&&phnum<=1024){
+            for(i=0;i<phnum;i++){
+                unsigned char ph[56]; uint32_t ptype;
+                if(read_at_exact(fd,ph,sizeof(ph),phoff+(off_t)i*phentsize)<0)break;
+                memcpy(&ptype,ph,4);
+                if(ptype==3){ret=1;break;}
+            }
+        }
+    }
+    close(fd);
+    return ret;
+}
+
 int main(int argc,char**argv){
     sandbox_config cfg;char*self_hash_hex=NULL;axiom_audit*audit=NULL;
     int pipe_fds[2];pid_t child_pid;int status;long long start_ns,end_ns;
@@ -195,6 +279,19 @@ int main(int argc,char**argv){
         fprintf(stderr,"z_jail: executable/root path cannot be represented in the audit record\n");return 1;}
     if(strlen(exec_json)+strlen(root_json)+512>=sizeof(audit_json)){
         fprintf(stderr,"z_jail: executable/root path too long for audit record\n");return 1;}
+    /* Profile selection: --profile=auto is an explicit operator opt-in to
+       PT_INTERP-based selection. With only the static profile selected, a
+       dynamic target is refused here with a hint instead of dying inside
+       the loader. No flag at all keeps today's unfiltered behavior. */
+    if(cfg.seccomp_auto&&!cfg.seccomp_dynamic){
+        if(target_is_dynamic(&cfg))cfg.seccomp_dynamic=1;
+        cfg.seccomp_enforce=1;
+    } else if(cfg.seccomp_enforce&&!cfg.seccomp_dynamic){
+        if(target_is_dynamic(&cfg)){
+            fprintf(stderr,"z_jail: target is dynamically linked; use --dynamic (or --profile=auto) to run it under the dynamic profile\n");
+            return 1;
+        }
+    }
     {int r=do_self_hash(self_hash_hex);if(r<0){return r==-2?3:2;}}
     /* Fingerprint the target as the guest resolves it (jail semantics),
        computed by the parent before clone, and only when a consumer

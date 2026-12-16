@@ -6,6 +6,7 @@ typedef struct {
     int         report_fd;
     int         seccomp_enforce;
     int         seccomp_dynamic;
+    int         seccomp_auto;       /* operator opted into PT_INTERP detection */
     char        pivot_old_name[64]; /* basename only, no '/', set by parent */
     sigset_t    pre_clone_mask;     /* invoker signal mask saved pre-clone */
     int         sigchld_ign;        /* invoker ignored SIGCHLD (1/0) */
