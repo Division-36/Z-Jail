@@ -178,5 +178,11 @@ rm -f "$SELF/../build/audits/payload_exit42.audit.json"
 ( ulimit -f 0; (cd "$SELF/.." && timeout -k 2 20 "$Z" --root="$D/roots/exit42" --seccomp-enforce -- bin/payload_exit42 >/dev/null 2>/dev/null) ); e=$?
 chattr -a "$SELF/../build/audits/payload_exit42.audit.json" 2>/dev/null; rm -f "$SELF/../build/audits/payload_exit42.audit.json"
 if skip_if "$e" "scenario 73: audit write failure exits 1"; then :; elif [[ $e -eq 1 ]]; then pass "scenario 73: audit write failure exits 1"; else fail "scenario 73: audit write failure exits 1" "ec=$e (want 1)"; fi
+rm -rf /tmp/zj_linktest; mkdir -p /tmp/zj_linktest/victimdir /tmp/zj_linktest/work
+printf 'SECRET' > /tmp/zj_linktest/victimdir/keep.txt
+ln -s /tmp/zj_linktest/victimdir /tmp/zj_linktest/work/build
+(cd /tmp/zj_linktest/work && timeout -k 2 20 "$Z" --root="$D/roots/hello" --seccomp-enforce -- bin/hello_static </dev/null >/dev/null 2>&1); e=$?
+if skip_if "$e" "scenario 74: audit intermediate symlink refused"; then :; elif [[ $e -eq 1 && ! -e /tmp/zj_linktest/victimdir/audits ]]; then pass "scenario 74: audit intermediate symlink refused"; else fail "scenario 74: audit intermediate symlink refused" "ec=$e"; fi
+rm -rf /tmp/zj_linktest
 echo;echo "=== $P passed, $F failed, $S skipped ==="
 if [[ $F -gt 0 ]]; then exit $F; elif [[ $S -gt 0 ]]; then echo "refusing to pass with $S skipped scenarios (run as root)"; exit 2; else exit 0; fi

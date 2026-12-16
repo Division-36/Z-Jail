@@ -194,6 +194,51 @@ int main(void){
 	}
 	cleanup_file(path);
 
+	/* 6. oversized last lines anchor to the FULL line hash (no cap):
+	   a 70,000-byte tail and a >1 MiB tail must both load and append. */
+	{
+		char *big = malloc(1100000);
+		check("big fixture buffer", big != NULL);
+		if(big){
+			FILE *f;
+			axiom_blake2b_ctx ctx;
+			memset(big, 'x', 70000);
+			snprintf(path, sizeof(path), "%s/big64.json", dir);
+			f = fopen(path, "w");
+			if(f){ fputs("{\"first\":1}\n", f); fwrite(big, 1, 70000, f); fclose(f); }
+			axiom_blake2b_init(&ctx);
+			axiom_blake2b_update(&ctx, big, 70000);
+			axiom_blake2b_final(&ctx, digest);
+			axiom_hex_encode(digest, 32, expect);
+			a = axiom_audit_open(path);
+			check("70k tail: prev is full-line hash",
+				a != NULL && strcmp(a->prev_hash_hex, expect) == 0);
+			if(a){
+				check("70k tail: append succeeds", axiom_audit_write(a, "t", "{\"n\":70}") == 0);
+				axiom_audit_close(a);
+			}
+			memset(big, 'y', 1100000);
+			snprintf(path, sizeof(path), "%s/big1m.json", dir);
+			f = fopen(path, "w");
+			if(f){ fwrite(big, 1, 1100000, f); fclose(f); }
+			axiom_blake2b_init(&ctx);
+			axiom_blake2b_update(&ctx, big, 1100000);
+			axiom_blake2b_final(&ctx, digest);
+			axiom_hex_encode(digest, 32, expect);
+			a = axiom_audit_open(path);
+			check(">1MiB tail: prev is full-line hash (no bricking)",
+				a != NULL && strcmp(a->prev_hash_hex, expect) == 0);
+			if(a){
+				check(">1MiB tail: append succeeds", axiom_audit_write(a, "t", "{\"n\":big}") == 0);
+				axiom_audit_close(a);
+			}
+			cleanup_file(path);
+			snprintf(path, sizeof(path), "%s/big64.json", dir);
+			cleanup_file(path);
+			free(big);
+		}
+	}
+
 	snprintf(cmd, sizeof(cmd), "chattr -a '%s/a/b/audit.json' '%s/partial.json' 2>/dev/null; rm -rf '%s'", dir, dir, dir);
 	if(system(cmd) != 0){ /* best effort */ }
 
