@@ -221,7 +221,9 @@ else that could manufacture executable memory stays banned (anonymous
 exec, `MAP_SHARED`, RWX, `mprotect` adding `PROT_EXEC`), so W^X holds.
 Stage the target with `scripts/stage-dynamic.sh <binary> <root>` and keep
 the root read-only for the guest. Single-threaded programs only
-(`RLIMIT_NPROC=1`).
+(`RLIMIT_NPROC=1`). Profile selection stays the operator's:
+`--profile=auto` opts into PT_INTERP-based selection, and static
+enforcement of a dynamic target is refused before launch with a hint.
 
 ### Audit record
 After the child exits, the parent emits a JSON audit record conforming to a
@@ -244,7 +246,7 @@ truncated or overwritten in place. See [docs/AUDIT_SCHEMA.md](docs/AUDIT_SCHEMA.
 ## Usage
 
 ```text
-z_jail --root=<dir> [--seccomp-enforce] [--dynamic] [--timeout-sec=<s>] [--as-mb=<mb>] [--self-hash=<hex>]
+z_jail --root=<dir> [--seccomp-enforce] [--dynamic] [--profile=auto] [--timeout-sec=<s>] [--as-mb=<mb>] [--self-hash=<hex>]
        [--quiet] [--no-audit] [--verbose] -- <program> [args...]
 ```
 
@@ -253,6 +255,7 @@ z_jail --root=<dir> [--seccomp-enforce] [--dynamic] [--timeout-sec=<s>] [--as-mb
 | `--root=<dir>` | Sandbox root directory (required) |
 | `--seccomp-enforce` | Enable seccomp-BPF syscall whitelist |
 | `--dynamic` | Enable the `dynamic-v1` profile (implies seccomp): runs dynamically linked targets; stage interpreter/libs with `scripts/stage-dynamic.sh` |
+| `--profile=auto` | Enforce the profile matching the target (dynamic if it has PT_INTERP, otherwise static) |
 | `--timeout-sec=<s>` | CPU time limit in seconds (1–3600, default 30) |
 | `--as-mb=<mb>` | Address-space limit in MiB (16–8192, default 256) |
 | `--self-hash=<hex>` | Verify binary matches expected BLAKE2b-256 hash |
@@ -353,7 +356,7 @@ These don't need root and run in under 100 ms.
 
 ```sh
 make -C tests setup          # build payloads + test roots
-sudo bash tests/run_tests.sh # 84 scenarios (indexed 0-83)
+sudo bash tests/run_tests.sh # 88 scenarios (indexed 0-87)
 ```
 
 Requires root for namespace creation. The test suite covers:
@@ -444,6 +447,10 @@ Requires root for namespace creation. The test suite covers:
 | 81 | control-char audit path | ok | Path round-trips faithfully in JSON |
 | 82 | invalid UTF-8 path | exit 1 | Refused before launch, no audit record |
 | 83 | UTF-8 path | ok | Valid sequence round-trips byte-identical |
+| 84 | static + dynamic target | exit 1 (hint) | Refused pre-launch with a `--dynamic` hint |
+| 85 | --profile=auto (dynamic) | ok | Auto-selects the dynamic profile |
+| 86 | --profile=auto (static) | ok | Auto-selects the static profile |
+| 87 | --profile=bogus | exit 1 | Invalid profile value rejected |
 
 ---
 
@@ -546,7 +553,7 @@ relative.
 - seccomp-BPF jump offset validation (fail closed on overflow)
 - `--no-audit` flag to disable audit file creation
 - `STATIC=1` build option for self-contained binary
-- 84 test scenarios (indexed 0-83) + 23 seccomp unit checks
+- 88 test scenarios (indexed 0-87) + 23 seccomp unit checks
 - `--dynamic` profile (`dynamic-v1`) for dynamically linked targets
 - man page, completions (bash, zsh, fish)
 - seccomp robustness benchmark

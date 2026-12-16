@@ -1,6 +1,7 @@
 complete -c z_jail -l root -d 'Sandbox root filesystem' -r
 complete -c z_jail -l seccomp-enforce -d 'Enable seccomp-BPF'
 complete -c z_jail -l dynamic -d 'Dynamic profile for dynamically linked targets'
+complete -c z_jail -l profile -d 'Select profile from target (auto)' -r
 complete -c z_jail -l timeout-sec -d 'CPU time limit in seconds' -r
 complete -c z_jail -l as-mb -d 'Address-space limit in MiB' -r
 complete -c z_jail -l self-hash -d 'Verify binary integrity'

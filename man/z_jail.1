@@ -3,7 +3,7 @@
 z_jail \- multi-layer sandbox for native code execution
 .SH SYNOPSIS
 .B z_jail
-\fB\-\-root\fR=\fIpath\fR [\fB\-\-seccomp\-enforce\fR] [\fB\-\-dynamic\fR] [\fB\-\-timeout\-sec=\fIs\fR] [\fB\-\-as\-mb=\fImb\fR] [\fB\-\-self\-hash=\fIhex\fR]
+\fB\-\-root\fR=\fIpath\fR [\fB\-\-seccomp\-enforce\fR] [\fB\-\-dynamic\fR] [\fB\-\-profile=\fIauto\fR] [\fB\-\-timeout\-sec=\fIs\fR] [\fB\-\-as\-mb=\fImb\fR] [\fB\-\-self\-hash=\fIhex\fR]
 [\fB\-\-quiet\fR] [\fB\-\-no\-audit\fR] [\fB\-\-verbose\fR] \fB\-\-\fR \fIprogram\fR [\fIargs...\fR]
 .SH DESCRIPTION
 Z-Jail applies 7 defence-in-depth layers.
@@ -17,6 +17,7 @@ enabled audit record that cannot be written exits 1.
 \fB\-\-root\fR=\fIpath\fR       sandbox root filesystem
 \fB\-\-seccomp\-enforce\fR     enable seccomp-BPF whitelist
 \fB\-\-dynamic\fR             dynamic-v1 profile for dynamically linked targets (implies seccomp)
+\fB\-\-profile\fR=\fIauto\fR        enforce the profile matching the target (PT_INTERP detection)
 \fB\-\-timeout\-sec\fR=\fIs\fR      CPU time limit in seconds (1-3600, default 30)
 \fB\-\-as\-mb\fR=\fImb\fR           address-space limit in MiB (16-8192, default 256)
 \fB\-\-self\-hash=\fIhex\fR     verify binary integrity

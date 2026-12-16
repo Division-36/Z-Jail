@@ -7,7 +7,10 @@
   targets; stage with `scripts/stage-dynamic.sh`.
 - Runtime limit flags `--timeout-sec` and `--as-mb` (bounded, validated),
   recorded in audit records.
-- 56 new scenarios (74 total), unit tests for util/audit/emitter, and
+- `--profile=auto` selects the enforced profile from the target's
+  `PT_INTERP` segment; static enforcement of a dynamic target stops
+  before launch with a hint to use `--dynamic`.
+- 70 new scenarios (88 total), unit tests for util/audit/emitter, and
   TLA+ models in `tests/formal/`; sanitizer/analyzer/coverage checks in CI.
 
 ### Updated

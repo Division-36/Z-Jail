@@ -41,6 +41,11 @@ plus informational calls (`getpid`, `getuid`/`geteuid`/`getgid`/`getegid`,
 `TCGETS`/`TCGETS2` (stdio `isatty()` checks). `mmap` becomes two alternatives
 (first match wins, arg failure falls through to the next alternative):
 
+Profile selection is the operator's choice: `--dynamic` selects this
+profile directly, `--profile=auto` selects it when the target carries a
+`PT_INTERP` segment, and static enforcement of a dynamic target is
+refused before launch with a hint to use `--dynamic`.
+
 ```
 mmap alt A: (flags & 0x22) == 0x22 (MAP_PRIVATE|MAP_ANONYMOUS), MAP_SHARED clear, AND (prot & PROT_EXEC) == 0
 mmap alt B: (flags & MAP_PRIVATE) set, MAP_SHARED clear, MAP_ANONYMOUS clear,

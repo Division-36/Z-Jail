@@ -3,6 +3,7 @@ _arguments \
   '--root=[sandbox root filesystem]:directory:_files -/' \
   '--seccomp-enforce[enable seccomp-BPF]' \
   '--dynamic[dynamic-v1 profile for dynamically linked targets]' \
+  '--profile=[select profile from target PT_INTERP]:auto:(auto)' \
   '--timeout-sec=[CPU time limit in seconds]:seconds:' \
   '--as-mb=[address-space limit in MiB]:megabytes:' \
   '--self-hash[verify binary integrity]' \
