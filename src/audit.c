@@ -69,6 +69,7 @@ static int audit_load_prev_hash(axiom_audit *audit, int fd)
 {
     uint8_t buf[8192];
     axiom_blake2b_ctx ctx;
+    memset(buf, 0, sizeof(buf));
     uint8_t digest[AXIOM_BLAKE2B_OUT_LEN];
     off_t size, pos, end, line_start;
     uint8_t last = 0;
