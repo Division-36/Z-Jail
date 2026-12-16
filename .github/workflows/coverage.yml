@@ -6,4 +6,4 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     - run: make -f Makefile.coverage && make -C tests setup
-    - run: bash tests/run_tests.sh
+    - run: sudo bash tests/run_tests.sh

@@ -7,6 +7,12 @@ z_jail \- multi-layer sandbox for native code execution
 [\fB\-\-quiet\fR] [\fB\-\-no\-audit\fR] [\fB\-\-verbose\fR] \fB\-\-\fR \fIprogram\fR [\fIargs...\fR]
 .SH DESCRIPTION
 Z-Jail applies 7 defence-in-depth layers.
+.SH SIGNALS
+Parent SIGINT/SIGTERM/SIGHUP are forwarded to the guest once; after a
+2 s grace (or a second signal) the guest is sent SIGKILL. The audit
+verdict is REJECT for signalled runs and the exit code remains the
+guest's. If the parent dies, PR_SET_PDEATHSIG removes the guest. An
+enabled audit record that cannot be written exits 1.
 .SH OPTIONS
 \fB\-\-root\fR=\fIpath\fR       sandbox root filesystem
 \fB\-\-seccomp\-enforce\fR     enable seccomp-BPF whitelist

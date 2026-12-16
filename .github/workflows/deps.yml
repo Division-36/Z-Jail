@@ -5,4 +5,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
-    - run: grep -r '#include' src/ include/ | grep -v 'z_jail.h' | sort -u | head -20
+    - run: grep -h '^#include' src/*.c include/*.h | LC_ALL=C sort -u > /tmp/deps.txt && diff -u scripts/include-allowlist.txt /tmp/deps.txt

@@ -40,9 +40,9 @@ slower here; z_jail installs a seccomp whitelist, drops capabilities, and
 does `pivot_root` on every run (the `MS_REC|MS_PRIVATE` remount from the
 bug fix also walks the mount table, adding a small amount of setup latency).
 
-Binary size (this codebase, measured in the native run): **~81 KiB**
-unstripped (`-O2 -g`), **~33 KiB** stripped. Source lines of code
-(`src` + `include`): ~800.
+Binary size (dist build, measured 2026-12-15): **960,472 B** stripped
+(~938 KiB), 1,114,328 B unstripped (`-O2 -g`). Source lines of code
+(`src` + `include`): 1,640.
 
 ### Not directly comparable in this environment
 

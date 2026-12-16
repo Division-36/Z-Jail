@@ -18,7 +18,7 @@ SRC += src/audit.c src/sandbox.c src/z_jail.c
 OBJ := $(SRC:.c=.o)
 TARGET := z_jail
 
-.PHONY: all clean test build_id install uninstall dist check help valgrind-check pre-commit-check
+.PHONY: all clean test build_id install uninstall dist check help valgrind-check pre-commit-check lint
 all: $(TARGET)
 $(TARGET): $(OBJ)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
@@ -66,10 +66,13 @@ help:
 	@echo "  make          - build z_jail"
 	@echo "  make clean    - remove build artifacts"
 	@echo "  make check    - smoke test (--version)"
-	@echo "  make test     - run full test suite (74 scenarios)"
+	@echo "  make test     - run full test suite (84 scenarios)"
 	@echo "  make install  - install to \$$DESTDIR/usr/local"
 	@echo "  make dist     - create release tarball"
 	@echo "  make help     - show this message"
+
+lint:
+	@tmp=$$(mktemp -d); trap 'rm -rf $$tmp' EXIT; for f in src/*.c; do $(CC) -fanalyzer -O2 -Wall -Wextra -Werror -Iinclude -c $$f -o $$tmp/$$(basename $$f .c).o || exit 1; done; echo "lint OK"
 
 valgrind-check: z_jail
 	@if command -v valgrind >/dev/null 2>&1; then valgrind --leak-check=full --error-exitcode=1 ./z_jail --version; else echo "valgrind not available"; fi

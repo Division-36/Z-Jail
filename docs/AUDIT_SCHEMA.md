@@ -16,7 +16,7 @@ Single-line JSON written to `build/audits/<name>.audit.json`.
 | duration_ns | int64 | Wall-clock runtime in ns |
 | executable | string | Path to the target binary |
 | verdict | string | `DETERMINISTIC`, `REJECT`, or `UNCERTAIN` |
-| exit_code | int | Child exit code (or -signal) |
+| exit_code | int | Child exit code (or -signal; -1 when the child status could not be obtained) |
 | sandbox.seccomp_filter | string | `"whitelist-v1"`, `"dynamic-v1"`, or `"none"` (seccomp not enforced) |
 | sandbox.seccomp_whitelist_size | int | Number of whitelist entries |
 | sandbox.seccomp_arg_rules_size | int | Number of arg-restricted rules |
@@ -26,7 +26,7 @@ Single-line JSON written to `build/audits/<name>.audit.json`.
 | sandbox.pivot_root | string | Root directory path |
 | sandbox.no_new_privs | bool | Always `true` |
 | sandbox.capabilities_dropped | bool | Always `true` |
-| content_fingerprint | string | Canonical BLAKE2b-256 hex of the binary (equals `b2sum -l 256`) |
+| content_fingerprint | string | BLAKE2b-256 hex of the staged in-jail target (equals `b2sum -l 256` of that file) |
 | append_only | bool | `true` if `FS_APPEND_FL` (`chattr +a`) was applied to the audit file |
 | prev_hash | string | BLAKE2b-256 hex of the previous record line; 64 zeros for the first (genesis) record |
 
@@ -35,8 +35,8 @@ Single-line JSON written to `build/audits/<name>.audit.json`.
 The audit trail is hardened with three dependency-free mechanisms:
 
 - **Canonical fingerprint.** `content_fingerprint` is the standard BLAKE2b-256
-  of the target binary and is byte-for-byte reproducible with
-  `b2sum -l 256 <binary>`. Any external tool can verify it independently.
+  of the staged in-jail target file and is byte-for-byte reproducible with
+  `b2sum -l 256 <file>`. Any external tool can verify it independently.
 
 - **Hash chain (`prev_hash`).** Each record commits to the previous one:
   `prev_hash = BLAKE2b-256(previous JSON line, without the trailing newline)`.
@@ -44,9 +44,10 @@ The audit trail is hardened with three dependency-free mechanisms:
   from the genesis and recomputes each line's digest; deletion, reordering, or
   in-place edits of any interior record break the chain and are detected.
 
-- **Append-only storage.** The file is opened with `openat2(RESOLVE_NO_SYMLINKS)`
-  (rejecting a symlink in any path component; falls back to `O_NOFOLLOW` on
-  kernels < 5.6) and marked append-only (`FS_APPEND_FL`, i.e. `chattr +a`).
+- **Append-only storage.** Parent components are walked from a pinned dirfd
+  (each `O_NOFOLLOW`), the final file opens with
+  `openat2(RESOLVE_NO_SYMLINKS)` or `O_NOFOLLOW`, and the file is marked
+  append-only (`FS_APPEND_FL`, i.e. `chattr +a`).
   Truncation and in-place overwrite then fail with `EPERM` for the owner; only
   a principal holding `CAP_LINUX_IMMUTABLE` can clear the flag.
 

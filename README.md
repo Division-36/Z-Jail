@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/platform-Linux%205.4%2B-blue?style=flat-square"/>
   <img src="https://img.shields.io/badge/language-C99-lightgrey?style=flat-square"/>
   <img src="https://img.shields.io/badge/license-MIT-red?style=flat-square"/>
-  <img src="https://img.shields.io/badge/size-~81%20KiB-green?style=flat-square"/>
+  <img src="https://img.shields.io/badge/size-~940%20KiB-green?style=flat-square"/>
 </div>
 
 ---
@@ -234,7 +234,7 @@ detected before results are trusted.
 
 Written to `build/audits/<binary-name>.audit.json`. The `content_fingerprint` is
 the canonical BLAKE2b-256 hash of the target binary (reproducible with
-`b2sum -l 256`), computed by the parent after the child finishes. Records form a
+`b2sum -l 256` of the staged in-jail file), computed by the parent before launch. Records form a
 hash chain via `prev_hash`, and the file is opened without following symlinks in
 any path component and marked append-only (`chattr +a`) so it cannot be
 truncated or overwritten in place. See [docs/AUDIT_SCHEMA.md](docs/AUDIT_SCHEMA.md).
@@ -298,6 +298,13 @@ sudo z_jail --root=./roots --no-audit -- bin/program
 | 105 | Child capability drop failed |
 | 125 | Namespace creation failed (run as root? kernel support?) |
 
+Exit 1 also covers an enabled audit record that could not be written.
+When the parent receives SIGINT/SIGTERM/SIGHUP it forwards the signal to
+the guest, waits a 2 s grace (a second signal escalates immediately),
+then SIGKILLs it; the audit verdict is REJECT and the exit code above is
+still the guest's. If the parent dies, the guest's `PR_SET_PDEATHSIG`
+removes it. See `man z_jail` (SIGNALS).
+
 ---
 
 ## Build & Install
@@ -346,7 +353,7 @@ These don't need root and run in under 100 ms.
 
 ```sh
 make -C tests setup          # build payloads + test roots
-sudo bash tests/run_tests.sh # 74 scenarios (indexed 0-73)
+sudo bash tests/run_tests.sh # 84 scenarios (indexed 0-83)
 ```
 
 Requires root for namespace creation. The test suite covers:
@@ -427,6 +434,16 @@ Requires root for namespace creation. The test suite covers:
 | 71 | closefrom (--dynamic) | ok | close_range-based fd closing works |
 | 72 | openat2 (--dynamic) | ok | Modern openat2 path works |
 | 73 | audit write failure | exit 1 | Enabled audit that cannot be written surfaces as failure |
+| 74 | audit intermediate symlink | refused | Symlinked audit parent component refused, nothing created through it |
+| 75 | fingerprint jail symlink | ok | Fingerprint equals `b2sum` of the jail-resolved target |
+| 76 | SIGXFSZ disposition | ok | Guest inherits the bare disposition (ignore stays in the parent) |
+| 77 | SIGTERM to spinner | killed (escalated) | Forwarded signal, grace expiry escalates to SIGKILL; verdict REJECT |
+| 78 | SIGTERM handler guest | exit 42, REJECT | Guest exit code preserved, verdict REJECT |
+| 79 | SIGCHLD-IGN launcher | ok | Guest still reaped with its real status |
+| 80 | parent SIGKILL | guest reaped | PDEATHSIG removes the orphaned guest |
+| 81 | control-char audit path | ok | Path round-trips faithfully in JSON |
+| 82 | invalid UTF-8 path | exit 1 | Refused before launch, no audit record |
+| 83 | UTF-8 path | ok | Valid sequence round-trips byte-identical |
 
 ---
 
@@ -529,7 +546,7 @@ relative.
 - seccomp-BPF jump offset validation (fail closed on overflow)
 - `--no-audit` flag to disable audit file creation
 - `STATIC=1` build option for self-contained binary
-- 74 test scenarios (indexed 0-73) + 23 seccomp unit checks
+- 84 test scenarios (indexed 0-83) + 23 seccomp unit checks
 - `--dynamic` profile (`dynamic-v1`) for dynamically linked targets
 - man page, completions (bash, zsh, fish)
 - seccomp robustness benchmark

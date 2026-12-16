@@ -62,8 +62,8 @@ gcc $COV -Wl,--wrap=prctl -o "$TMP/cov/seccomp_emitter_test" tests/seccomp_emitt
 "$TMP/cov/audit_unit_test" >/dev/null
 "$TMP/cov/seccomp_emitter_test" >/dev/null
 if command -v gcov >/dev/null 2>&1; then
-    gcov -o "$TMP/cov" "$TMP/cov/util.o" "$TMP/cov/audit.o" "$TMP/cov/seccomp_bpf.o" 2>/dev/null \
-        | grep -E '^File|Lines executed' || true
+    (cd "$TMP/cov" && gcov -o "$TMP/cov" util.o audit.o seccomp_bpf.o 2>/dev/null \
+        | grep -E '^File|Lines executed' || true)
 else
     echo "gcov not available, coverage skipped"
 fi
