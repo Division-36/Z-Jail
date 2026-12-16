@@ -24,6 +24,7 @@ seccomp_rule axiom_whitelist[] = {
     {.nr = 231, .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
     {.nr = 13,  .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
     {.nr = 14,  .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
+    {.nr = 15,  .arch = AUDIT_ARCH_X86_64, .arg_count = 0}, /* rt_sigreturn: handler return */
     {.nr = 318, .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
     {.nr = 228, .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
     {.nr = 5,   .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
@@ -49,7 +50,6 @@ seccomp_arg_rule axiom_arg_rules[] = {
     {.nr=9,   .arch=AUDIT_ARCH_X86_64, .arg_idx=3, .value=0x22, .mask=0},
     {.nr=9,   .arch=AUDIT_ARCH_X86_64, .arg_idx=2, .value=0x0,  .mask=0x4},
     {.nr=10,  .arch=AUDIT_ARCH_X86_64, .arg_idx=2, .value=0x0,  .mask=0x4},
-    {.nr=302, .arch=AUDIT_ARCH_X86_64, .arg_idx=2, .value=0x0,  .mask=0},
     {.nr=302, .arch=AUDIT_ARCH_X86_64, .arg_idx=2, .value=0x0,  .mask=0, .hi_zero=1},
 };
 int axiom_arg_rules_size = (int)(sizeof(axiom_arg_rules)/sizeof(axiom_arg_rules[0]));
@@ -93,6 +93,7 @@ seccomp_rule axiom_whitelist_dynamic[] = {
     {.nr = 231, .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
     {.nr = 13,  .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
     {.nr = 14,  .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
+    {.nr = 15,  .arch = AUDIT_ARCH_X86_64, .arg_count = 0}, /* rt_sigreturn: handler return */
     {.nr = 318, .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
     {.nr = 228, .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
     {.nr = 5,   .arch = AUDIT_ARCH_X86_64, .arg_count = 0},

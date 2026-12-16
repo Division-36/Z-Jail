@@ -133,6 +133,28 @@ int child_run(void *arg)
 {
     sandbox_config *cfg = (sandbox_config *)arg;
     struct rlimit rl;
+    /* Arm parent-death first (SIGKILL is the only signal that reaches a
+       PID-namespace init from the ancestor namespace), then best-effort
+       liveness check for death before arming, then restore the invoker's
+       signal mask and SIGCHLD disposition so nothing the parent staged
+       pre-clone leaks across execve into the guest. */
+    (void)prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
+    /* Liveness via the host procfs (still root creds here): ENOENT = dead. */
+    if (cfg->parent_host_pid > 0) {
+        struct stat st;
+        char procpath[64];
+        snprintf(procpath, sizeof(procpath), "/proc/%ld", (long)cfg->parent_host_pid);
+        if (stat(procpath, &st) < 0 && errno == ENOENT) _exit(AXIOM_CHILD_ERR_SETUP);
+    }
+    (void)sigprocmask(SIG_SETMASK, &cfg->pre_clone_mask, NULL);
+    {
+        struct sigaction sa;
+        memset(&sa, 0, sizeof(sa));
+        sa.sa_handler = cfg->sigchld_ign ? SIG_IGN : SIG_DFL;
+        sigemptyset(&sa.sa_mask);
+        sa.sa_flags = 0;
+        (void)sigaction(SIGCHLD, &sa, NULL);
+    }
     /* Scrub before lowering RLIMIT_NOFILE: opendir("/proc/self/fd") needs
        a free fd slot even when the parent inherited a crowded fd table. */
     scrub_fds(cfg->report_fd);
@@ -151,6 +173,13 @@ int child_run(void *arg)
     if(prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0)<0){_exit(AXIOM_CHILD_ERR_SETUP);}
     if(drop_caps()<0){_exit(AXIOM_CHILD_ERR_CAP);}
     axiom_log(LOG_DEBUG,"child: capabilities dropped\n");
+    /* The credential change in drop_caps clears PDEATHSIG in the kernel
+       (verified empirically: setuid disarms it), so re-arm after the drop.
+       shortcut: parent death in the setuid->re-arm window (microseconds)
+       is not rechecked — post-drop liveness probes from inside the
+       namespace are unreliable (hidepid hides the parent, and kill()
+       numbers are translated to this namespace). */ 
+    (void)prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
     if(cfg->seccomp_enforce && apply_whitelist_profile(cfg->seccomp_dynamic)<0){_exit(AXIOM_CHILD_ERR_SECCOMP);}
     {unsigned char ready=1; ssize_t w;
      do { w = write(cfg->report_fd,&ready,1); } while(w<0 && errno==EINTR);

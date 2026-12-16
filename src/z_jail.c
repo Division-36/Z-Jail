@@ -24,7 +24,7 @@ static int parse_bounded(const char *s,unsigned long long lo,unsigned long long 
 static int parse_args(int argc,char**argv,sandbox_config*cfg,char**self_hash_hex,int *quiet,int *no_audit)
 {
     int i,cmd_start=-1; *self_hash_hex=NULL; *quiet=0; *no_audit=0;
-    cfg->root_path=NULL;cfg->seccomp_enforce=0;cfg->seccomp_dynamic=0;cfg->timeout_sec=30;cfg->as_limit=256ULL*1024*1024;
+    cfg->root_path=NULL;cfg->seccomp_enforce=0;cfg->seccomp_dynamic=0;cfg->timeout_sec=30;cfg->as_limit=256ULL*1024*1024;cfg->sigchld_ign=0;cfg->parent_host_pid=0;
     for(i=1;i<argc;i++){
         if(strcmp(argv[i],"--")==0){cmd_start=i+1;break;}
         if(strncmp(argv[i],"--root=",7)==0){
@@ -96,32 +96,57 @@ static int do_self_hash(const char *hex){
     axiom_log(LOG_INFO,"self-hash: OK\n");
     return 0;
 }
-/* Minimal JSON string escaping for values interpolated into the audit
-   record (executable/root paths are operator-controlled and may contain
-   quotes or backslashes). Output is always NUL-terminated and valid JSON
-   string content (possibly truncated for very long inputs). */
-static void json_escape(const char *in,char *out,size_t outsz){
+/* JSON string escaping for values interpolated into the audit record
+   (executable/root paths are operator-controlled). Valid UTF-8 passes
+   through byte-identical; anything unrepresentable is refused by the
+   caller before launch (see pre-clone validation in main). */
+/* Returns 0 when the full input is represented in out, -1 when it cannot
+   be represented faithfully (invalid UTF-8, or the escaped form would not
+   fit). Valid multi-byte UTF-8 sequences are copied byte-identical;
+   control bytes become \\u00XX. Never emits a partial escape. */
+static int json_escape(const char *in,char *out,size_t outsz){
     size_t o=0; const unsigned char *p=(const unsigned char *)in;
-    if(outsz==0)return;
-    while(*p&&o+1<outsz){
-        unsigned char c=*p++;
-        char two[2]; const char *esc=NULL; char tmp[8];
-        switch(c){
-            case '"': esc="\\\""; break;
-            case '\\': esc="\\\\"; break;
-            case '\n': esc="\\n"; break;
-            case '\r': esc="\\r"; break;
-            case '\t': esc="\\t"; break;
-            default:
-                if(c<0x20){snprintf(tmp,sizeof(tmp),"\\u%04x",c);esc=tmp;}
-                else {out[o++]=(char)c;continue;}
+    if(outsz==0)return -1;
+    while(*p){
+        unsigned char c=*p;
+        char esc[8]; size_t el;
+        if(c=='"'||c=='\\'||c=='\n'||c=='\r'||c=='\t'){
+            esc[0]='\\';
+            esc[1]= c=='"'?'"' : c=='\\'?'\\' : c=='\n'?'n' : c=='\r'?'r' : 't';
+            el=2; p++;
+        } else if(c<0x20){
+            snprintf(esc,sizeof(esc),"\\u%04x",c);
+            el=6; p++;
+        } else if(c<0x80){
+            esc[0]=(char)c; el=1; p++;
+        } else {
+            size_t seqlen, k; unsigned int cp;
+            if(c>=0xC2&&c<=0xDF){seqlen=2;cp=c&0x1F;}
+            else if(c>=0xE0&&c<=0xEF){seqlen=3;cp=c&0x0F;}
+            else if(c>=0xF0&&c<=0xF4){seqlen=4;cp=c&0x07;}
+            else return -1;
+            for(k=1;k<seqlen;k++){
+                if((p[k]&0xC0)!=0x80)return -1;
+                cp=(cp<<6)|(p[k]&0x3F);
+            }
+            if(cp<(seqlen==2?0x80U:seqlen==3?0x800U:0x10000U))return -1;
+            if(cp>=0xD800&&cp<=0xDFFF)return -1;
+            if(cp>0x10FFFF)return -1;
+            memcpy(esc,p,seqlen); el=seqlen; p+=seqlen;
         }
-        two[0]=esc[0];two[1]=esc[1];
-        if(o+2>=outsz)break;
-        out[o++]=two[0];out[o++]=two[1];
+        if(o+el>=outsz)return -1;
+        memcpy(out+o,esc,el); o+=el;
     }
     out[o]='\0';
+    return 0;
 }
+static volatile sig_atomic_t g_pending_sig=0;
+static volatile sig_atomic_t g_sig_count=0;
+static void parent_signal_handler(int sig){
+    if(!g_pending_sig)g_pending_sig=sig;
+    g_sig_count++;
+}
+
 static int make_pivot_name(char *out,size_t outsz){
     uint32_t rnd[2];
     if(getrandom(rnd,sizeof(rnd),0)!=sizeof(rnd))return -1;
@@ -159,14 +184,17 @@ static void fingerprint_via_hasher_clone(sandbox_config *cfg,char file_hash_hex[
 int main(int argc,char**argv){
     sandbox_config cfg;char*self_hash_hex=NULL;axiom_audit*audit=NULL;
     int pipe_fds[2];pid_t child_pid;int status;long long start_ns,end_ns;
-    void*child_stack;axiom_verdict verdict;char audit_json[8192];
+    void*child_stack;axiom_verdict verdict;char audit_json[32768];
     uint8_t file_hash[32];char file_hash_hex[65];char audit_path[4096];
-    char exec_json[1024];char root_json[1024];int audit_len=-1;int audit_failed=0;
+    char exec_json[8192];char root_json[8192];int audit_len=-1;int audit_failed=0;int status_valid=0;
     const char*exe_name;int quiet;int no_audit;
-    /* A file-size limit must surface as a clean audit-write failure
-       below, not as SIGXFSZ killing the parent mid-record. */
-    signal(SIGXFSZ, SIG_IGN);
     if(parse_args(argc,argv,&cfg,&self_hash_hex,&quiet,&no_audit)<0)return 1;
+    cfg.parent_host_pid=getpid();
+    if(json_escape(cfg.exec_path,exec_json,sizeof(exec_json))<0
+       ||json_escape(cfg.root_path,root_json,sizeof(root_json))<0){
+        fprintf(stderr,"z_jail: executable/root path cannot be represented in the audit record\n");return 1;}
+    if(strlen(exec_json)+strlen(root_json)+512>=sizeof(audit_json)){
+        fprintf(stderr,"z_jail: executable/root path too long for audit record\n");return 1;}
     {int r=do_self_hash(self_hash_hex);if(r<0){return r==-2?3:2;}}
     /* Fingerprint the target as the guest resolves it (jail semantics),
        computed by the parent before clone, and only when a consumer
@@ -214,14 +242,62 @@ int main(int argc,char**argv){
     if(pipe2(pipe_fds,O_CLOEXEC)<0){perror("pipe2");return 1;}
     cfg.report_fd=pipe_fds[1];
     child_stack=malloc(CHILD_STACK_SIZE);if(!child_stack){perror("malloc");return 1;}
+    /* Block operator signals before clone (delivered post-clone to the
+       parent handlers below), and reset SIGCHLD to SIG_DFL in the parent
+       so an invoker's SIG_IGN cannot auto-reap the guest. The child
+       restores both from cfg before exec. */
+    {sigset_t set;struct sigaction old,dfl;
+     sigemptyset(&set);sigaddset(&set,SIGINT);sigaddset(&set,SIGTERM);sigaddset(&set,SIGHUP);
+     sigprocmask(SIG_BLOCK,&set,&cfg.pre_clone_mask);
+     memset(&old,0,sizeof(old));
+     if(sigaction(SIGCHLD,NULL,&old)==0)cfg.sigchld_ign=(old.sa_handler==SIG_IGN);
+     memset(&dfl,0,sizeof(dfl));dfl.sa_handler=SIG_DFL;sigemptyset(&dfl.sa_mask);dfl.sa_flags=0;
+     sigaction(SIGCHLD,&dfl,NULL);}
     start_ns=axiom_epoch_ns();
     child_pid=clone(child_run,(char*)child_stack+CHILD_STACK_SIZE,
         CLONE_NEWNS|CLONE_NEWPID|CLONE_NEWNET|CLONE_NEWIPC|CLONE_NEWUTS|SIGCHLD,&cfg);
     if(child_pid<0){fprintf(stderr,"z_jail: namespace creation (clone) failed: %s (try running as root, or your kernel may lack CONFIG_*_NS)\n",strerror(errno));close(pipe_fds[0]);close(pipe_fds[1]);free(child_stack);return 125;}
+    /* Handlers and the SIGXFSZ ignore live only in the parent, installed
+       post-clone; restoring the invoker mask delivers any pre-clone
+       pending signal to them. The child never executes this code. */
+    {struct sigaction sa;memset(&sa,0,sizeof(sa));sa.sa_handler=parent_signal_handler;sigemptyset(&sa.sa_mask);sa.sa_flags=0;
+     sigaction(SIGINT,&sa,NULL);sigaction(SIGTERM,&sa,NULL);sigaction(SIGHUP,&sa,NULL);
+     signal(SIGXFSZ,SIG_IGN);
+     sigprocmask(SIG_SETMASK,&cfg.pre_clone_mask,NULL);}
     close(pipe_fds[1]);cfg.report_fd=-1;
-    {char ready=0;ssize_t r;do{r=read(pipe_fds[0],&ready,1);}while(r<0&&errno==EINTR);(void)r;}close(pipe_fds[0]);
-    status=0;while(waitpid(child_pid,&status,0)<0&&errno==EINTR)continue;free(child_stack);end_ns=axiom_epoch_ns();
-    verdict=(WIFEXITED(status)&&WEXITSTATUS(status)==0)?AXIOM_VERDICT_DETERMINISTIC:AXIOM_VERDICT_REJECT;
+    {char ready=0;
+     for(;;){
+        if(g_pending_sig)break;
+        {ssize_t r=read(pipe_fds[0],&ready,1);
+         if(r>=0)break;
+         if(errno!=EINTR)break;}
+     }}
+    {int forwarded=0;int escalated=0;long long deadline_ms=0;
+     status=0;
+     for(;;){
+        long long now_ms=axiom_epoch_ns()/1000000LL;
+        if(g_pending_sig&&!forwarded){kill(child_pid,(int)g_pending_sig);forwarded=1;deadline_ms=now_ms+2000;}
+        if(!g_pending_sig){
+            pid_t r;
+            do{r=waitpid(child_pid,&status,0);}while(r<0&&errno==EINTR&&!g_pending_sig);
+            if(r==child_pid){status_valid=1;break;}
+            if(r<0&&errno==EINTR)continue;
+            break;
+        }
+        {pid_t r=waitpid(child_pid,&status,WNOHANG);
+         if(r==child_pid){status_valid=1;break;}
+         if(r<0&&errno==ECHILD)break;
+         if(r<0&&errno!=EINTR)break;
+         if(!escalated&&(g_sig_count>=2||now_ms>=deadline_ms)){kill(child_pid,SIGKILL);escalated=1;}
+         {struct timespec ts;ts.tv_sec=0;ts.tv_nsec=10000000;nanosleep(&ts,NULL);}}
+     }
+     close(pipe_fds[0]);
+     free(child_stack);end_ns=axiom_epoch_ns();
+     if(!status_valid)verdict=AXIOM_VERDICT_UNCERTAIN;
+     else if(g_pending_sig)verdict=AXIOM_VERDICT_REJECT;
+     else verdict=(WIFEXITED(status)&&WEXITSTATUS(status)==0)?AXIOM_VERDICT_DETERMINISTIC:AXIOM_VERDICT_REJECT;
+     }
+    int audit_exit_code=status_valid?(WIFEXITED(status)?WEXITSTATUS(status):-WTERMSIG(status)):-1;
     if(audit&&!quiet){
         int l;
         while((l=flock(audit->fd,LOCK_EX))<0&&errno==EINTR)continue;
@@ -232,8 +308,6 @@ int main(int argc,char**argv){
     {const char *filter_name=!cfg.seccomp_enforce?"none":(cfg.seccomp_dynamic?"dynamic-v1":"whitelist-v1");
      int wl_size=!cfg.seccomp_enforce?0:(cfg.seccomp_dynamic?axiom_whitelist_dynamic_size:axiom_whitelist_size);
      int arg_size=!cfg.seccomp_enforce?0:(cfg.seccomp_dynamic?axiom_dynamic_arg_rules_size:axiom_arg_rules_size);
-    json_escape(cfg.exec_path,exec_json,sizeof(exec_json));
-    json_escape(cfg.root_path,root_json,sizeof(root_json));
     audit_len=snprintf(audit_json,sizeof(audit_json),
         "{\"schema\":\"z-jail.audit/v1\",\"build_id\":\""ZJAIL_BUILD_ID"\""
         ",\"timestamp\":%lld,\"duration_ns\":%lld"
@@ -245,7 +319,7 @@ int main(int argc,char**argv){
         ",\"pivot_root\":\"%s\",\"no_new_privs\":true,\"capabilities_dropped\":true"
         "},\"content_fingerprint\":\"%s\",\"append_only\":%s,\"prev_hash\":\"%s\"}"
         ,(long long)time(NULL),end_ns-start_ns,exec_json,verdict_str(verdict)
-        ,WIFEXITED(status)?WEXITSTATUS(status):-WTERMSIG(status)
+        ,audit_exit_code
         ,filter_name,wl_size,arg_size,cfg.timeout_sec,cfg.as_limit/(1024ULL*1024ULL),root_json,file_hash_hex
         ,(audit && audit->append_only) ? "true" : "false",prev_hash);}
     if(audit_len<0||audit_len>=(int)sizeof(audit_json)){axiom_log(LOG_ERROR,"audit: record too large, not written\n");audit_failed=1;}
@@ -253,6 +327,6 @@ int main(int argc,char**argv){
     axiom_audit_close(audit);
     /* An enabled-but-unwritten audit record is an operator-visible
        failure: exit 1 instead of the child's code (unless --no-audit). */
-    if(audit_failed)return 1;
+    if(audit_failed||!status_valid)return 1;
     return WIFEXITED(status)?WEXITSTATUS(status):1;
 }
