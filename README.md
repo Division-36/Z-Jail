@@ -495,3 +495,5 @@ relative.
 </a>
 
 Z-Jail is supported by [CppDepend](https://www.cppdepend.com/).
+Error monitoring by BugSnag: [![BugSnag](https://img.shields.io/badge/BugSnag-Error%20Monitoring-17364B?style=for-the-badge&logo=bugsnag&logoColor=white)](https://www.bugsnag.com)
+
