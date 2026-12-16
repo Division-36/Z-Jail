@@ -336,6 +336,15 @@ The binary is built as a Position Independent Executable with `-fstack-protector
 make CC=clang CFLAGS="-O3 -march=native"   # custom compiler/flags
 ```
 
+### Packaging (in-tree sources)
+
+Packaging sources live in the tree: a Python package (`pyproject.toml`,
+`zjail/`, platform wheel carrying the Linux x86_64 binary), a Ruby gem
+(`zjail.gemspec`, `lib/zjail.rb`), distro templates under `packaging/`
+(Arch PKGBUILD, Fedora spec, Homebrew formula), and a Nix flake
+(`flake.nix`). Publication happens at release time from the signed
+tarball; nothing here is published yet.
+
 ---
 
 ## Testing
