@@ -248,8 +248,12 @@ rm -f "$D/roots/exit42/bin/$badname"; rm_audit "$SELF/../build/audits/$badname.a
 badname=$(printf 'bad\377name')
 cp "$D/roots/exit42/bin/payload_exit42" "$D/roots/exit42/bin/$badname"
 rm_audit "$SELF/../build/audits/$badname.audit.json"
-timeout -k 2 20 "$Z" --root="$D/roots/exit42" --seccomp-enforce -- "bin/$badname" </dev/null >/dev/null 2>&1; e=$?
-if skip_if "$e" "scenario 82: invalid UTF-8 path refused pre-launch"; then :; elif [[ $e -eq 1 && ! -e "$SELF/../build/audits/$badname.audit.json" ]]; then pass "scenario 82: invalid UTF-8 path refused pre-launch"; else fail "scenario 82: invalid UTF-8 path refused pre-launch" "ec=$e"; fi
+errf=$(mktemp)
+timeout -k 2 20 "$Z" --root="$D/roots/exit42" --seccomp-enforce -- "bin/$badname" </dev/null >/dev/null 2>"$errf"; e=$?
+if skip_if "$e" "scenario 82: invalid UTF-8 path refused pre-launch"; then
+  echo "  diag: stderr='$(tail -2 "$errf")' procs=$(ls /proc | grep -c '^[0-9]') pids=$(cat /sys/fs/cgroup/pids.current 2>/dev/null)/$(cat /sys/fs/cgroup/pids.max 2>/dev/null) nproc_ulimit=$(ulimit -u)"
+elif [[ $e -eq 1 && ! -e "$SELF/../build/audits/$badname.audit.json" ]]; then pass "scenario 82: invalid UTF-8 path refused pre-launch"; else fail "scenario 82: invalid UTF-8 path refused pre-launch" "ec=$e"; fi
+rm -f "$errf"
 rm -f "$D/roots/exit42/bin/$badname"
 cp "$D/roots/exit42/bin/payload_exit42" "$D/roots/exit42/bin/café"
 rm_audit "$SELF/../build/audits/café.audit.json"
