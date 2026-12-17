@@ -9,4 +9,5 @@ jobs:
     - run: make -C tests setup
     - run: bash scripts/run_unit_checks.sh
     - run: curl -sL -o /tmp/tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar && cd tests/formal && for m in SeccompProfile AuditChain LayerOrder; do java -cp /tmp/tla2tools.jar tlc2.TLC -workers auto $m.tla; done
+    - run: sudo apt-get install -y musl-tools musl-dev && make clean && make STATIC=musl && ./z_jail --version
     - run: sudo bash tests/run_tests.sh

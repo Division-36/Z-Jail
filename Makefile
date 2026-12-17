@@ -5,9 +5,15 @@ CFLAGS += -Wall -Wextra -std=gnu11 -I include
 ZJAIL_VERSION := $(shell cat VERSION)
 CFLAGS += -DZJAIL_VERSION='"$(ZJAIL_VERSION)"' -DZJAIL_BUILD_ID='"Z-Jail/$(ZJAIL_VERSION)"'
 # Static-PIE by default: self-contained (no libc/loader on the target) and
-# ASLR-relocated. Override with make STATIC=0 for a dynamic PIE build.
+# ASLR-relocated. STATIC=musl builds the same shape with musl-gcc (the
+# small dist binary; kernel UAPI headers come from the system paths after
+# musl's own). STATIC=0 builds a dynamic PIE against the system libc.
 STATIC ?= 1
-ifeq ($(STATIC),1)
+ifeq ($(STATIC),musl)
+CC = musl-gcc
+CFLAGS += -idirafter /usr/include -idirafter /usr/include/x86_64-linux-gnu
+LDFLAGS := -Wl,-z,now -Wl,-z,relro -static-pie
+else ifeq ($(STATIC),1)
 LDFLAGS := -Wl,-z,now -Wl,-z,relro -static-pie
 else
 LDFLAGS := -Wl,-z,now -Wl,-z,relro -pie
