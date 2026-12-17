@@ -32,3 +32,4 @@ extern int axiom_dynamic_arg_rules_size;
 
 int apply_whitelist(void);              /* static profile (original behavior) */
 int apply_whitelist_profile(int dynamic);
+int apply_pdeath_guard(void);           /* no-seccomp mode: deny prctl(PR_SET_PDEATHSIG) only */

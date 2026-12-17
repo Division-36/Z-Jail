@@ -17,6 +17,8 @@ typedef struct {
     char      **exec_envp;
     int         timeout_sec;
     unsigned long long as_limit;
+    char       *anchor_cmd;         /* optional external anchor command path */
+    int         parent_pidfd;       /* pidfd of the parent, opened pre-clone (-1 if unavailable) */
 } sandbox_config;
 
 int child_run(void *arg);

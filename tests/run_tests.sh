@@ -257,5 +257,46 @@ if skip_if "$e" "scenario 84: static profile refuses dynamic target with hint"; 
 test_ec "scenario 85: --profile=auto selects dynamic" 0 --profile=auto --root="$D/roots/hello_dynamic" -- bin/hello_dynamic
 test_ec "scenario 86: --profile=auto selects static" 0 --profile=auto --root="$D/roots/hello" -- bin/hello_static
 test_ec "scenario 87: --profile=bogus rejected" 1 --profile=bogus --root="$D/roots/hello" -- bin/hello_static
+# 88: without seccomp, the PDEATHSIG guard kills a guest that tries to
+# disarm its parent-death protection (signal death -> z_jail exits 1).
+test_ec "scenario 88: no-seccomp guest cannot disarm PDEATHSIG" 1 --root="$D/roots/pdeathdisarm" -- bin/payload_pdeath_disarm
+# 89: external anchor receives the committed tip (digest of the last
+# record line) after a synced write.
+rm -f "$SELF/../build/audits/hello_static.audit.json"
+zj_anchor_dir=$(mktemp -d)
+printf '#!/bin/sh\nprintf "%%s" "$1" > "%s/tip"\n' "$zj_anchor_dir" > "$zj_anchor_dir/anchor.sh"
+chmod 0700 "$zj_anchor_dir/anchor.sh"
+(cd "$SELF/.." && timeout -k 2 20 "$Z" --root="$D/roots/hello" --seccomp-enforce --audit-anchor="$zj_anchor_dir/anchor.sh" -- bin/hello_static >/dev/null 2>&1); e=$?
+if skip_if "$e" "scenario 89: audit anchor receives committed tip"; then :; elif [[ $e -ne 0 ]]; then fail "scenario 89: audit anchor receives committed tip" "ec=$e (want 0)"
+elif ANCHOR_TIP="$zj_anchor_dir/tip" AUDIT_FILE="$SELF/../build/audits/hello_static.audit.json" python3 -c "
+import hashlib,os
+lines=[l.rstrip(chr(10)) for l in open(os.environ['AUDIT_FILE']) if l.strip()]
+want=hashlib.blake2b(lines[-1].encode(),digest_size=32).hexdigest()
+got=open(os.environ['ANCHOR_TIP']).read()
+assert got==want,(got,want)
+"; then pass "scenario 89: audit anchor receives committed tip"; else fail "scenario 89: audit anchor receives committed tip" "tip mismatch"; fi
+rm -rf "$zj_anchor_dir"
+# 90: a failing anchor is an operator-visible failure (exit 1) after a
+# durable local write.
+zj_anchor_dir=$(mktemp -d)
+printf '#!/bin/sh\nexit 3\n' > "$zj_anchor_dir/anchor.sh"
+chmod 0700 "$zj_anchor_dir/anchor.sh"
+(cd "$SELF/.." && timeout -k 2 20 "$Z" --root="$D/roots/hello" --seccomp-enforce --audit-anchor="$zj_anchor_dir/anchor.sh" -- bin/hello_static >/dev/null 2>&1); e=$?
+rm -rf "$zj_anchor_dir"
+if skip_if "$e" "scenario 90: failing audit anchor exits 1"; then :; elif [[ $e -eq 1 ]]; then pass "scenario 90: failing audit anchor exits 1"; else fail "scenario 90: failing audit anchor exits 1" "ec=$e (want 1)"; fi
+# 91/92: anchor misconfiguration is rejected before launch (no guest run).
+test_ec "scenario 91: relative --audit-anchor rejected" 1 --root="$D/roots/hello" --seccomp-enforce --audit-anchor=anchor.sh -- bin/hello_static
+test_ec "scenario 92: --audit-anchor with --no-audit rejected" 1 --root="$D/roots/hello" --seccomp-enforce --audit-anchor=/bin/true --no-audit -- bin/hello_static
+# 93: parent SIGKILL reaps the guest without seccomp too (PDEATHSIG
+# guard mode; guard must not interfere with SIGKILL delivery).
+"$Z" --root="$D/roots/blockfifo" -- bin/payload_blockfifo </dev/null >/dev/null 2>&1 & zp=$!
+sleep 0.5; gp=$(pgrep -P $zp | head -1)
+kill -9 $zp 2>/dev/null; wait $zp 2>/dev/null
+gone=0
+if [ -n "$gp" ]; then for i in $(seq 1 20); do kill -0 $gp 2>/dev/null || { gone=1; break; }; sleep 0.1; done; fi
+if [ -n "$gp" ] && [ $gone -eq 0 ]; then kill -9 $gp 2>/dev/null; fi
+if [ -z "$gp" ]; then fail "scenario 93: parent SIGKILL reaps guest without seccomp" "no guest pid found"
+elif [ $gone -eq 1 ]; then pass "scenario 93: parent SIGKILL reaps guest without seccomp"
+else fail "scenario 93: parent SIGKILL reaps guest without seccomp" "guest $gp still alive"; fi
 echo;echo "=== $P passed, $F failed, $S skipped ==="
 if [[ $F -gt 0 ]]; then exit $F; elif [[ $S -gt 0 ]]; then echo "refusing to pass with $S skipped scenarios (run as root)"; exit 2; else exit 0; fi

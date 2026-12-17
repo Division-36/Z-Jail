@@ -67,6 +67,14 @@ int main(void){
 	check("dynamic size == 42", axiom_whitelist_dynamic_size == 42);
 	check("dynamic arg rules == 12", axiom_dynamic_arg_rules_size == 12);
 	metrics(1, 42, 163);
+	{int rc = apply_pdeath_guard();
+	 check("pdeath guard install returns 0, 8 insns", rc == 0 && g_copy != NULL && g_len == 8);
+	 if(g_copy && g_len == 8){
+		 check("pdeath guard: arch check first", g_copy[0].code == (BPF_LD|BPF_W|BPF_ABS) && g_copy[0].k == 4);
+		 check("pdeath guard: prctl nr 157 targeted", g_copy[3].code == (BPF_JMP|BPF_JEQ) && g_copy[3].k == 157);
+		 check("pdeath guard: option 1 targeted", g_copy[5].code == (BPF_JMP|BPF_JEQ) && g_copy[5].k == 1);
+		 check("pdeath guard: KILL then ALLOW", g_copy[6].k == SECCOMP_RET_KILL && g_copy[7].k == SECCOMP_RET_ALLOW);
+	 }}
 	printf("--- %d passed, %d failed ---\n", n_pass, n_fail);
 	free(g_copy);
 	return n_fail > 0 ? 1 : 0;

@@ -309,5 +309,31 @@ int apply_whitelist(void)
     return apply_whitelist_profile(0);
 }
 
+/* Minimal guard used when seccomp is not enforced: allow everything
+   except prctl(PR_SET_PDEATHSIG, ...), so a guest cannot disarm the
+   parent-death protection armed by the child before exec. Kills with
+   SIGSYS on a SET_PDEATHSIG attempt. */
+int apply_pdeath_guard(void)
+{
+    struct sock_filter f[] = {
+        BPF_STMT(BPF_LD|BPF_W|BPF_ABS, 4),                    /* arch */
+        BPF_JUMP(BPF_JMP|BPF_JEQ, AUDIT_ARCH_X86_64, 0, 4),   /* -> KILL */
+        BPF_STMT(BPF_LD|BPF_W|BPF_ABS, 0),                    /* nr */
+        BPF_JUMP(BPF_JMP|BPF_JEQ, 157, 0, 3),                 /* prctl? -> arg check, else ALLOW */
+        BPF_STMT(BPF_LD|BPF_W|BPF_ABS, 16),                   /* arg0 (option) */
+        BPF_JUMP(BPF_JMP|BPF_JEQ, 1, 0, 1),                   /* PR_SET_PDEATHSIG -> KILL, else ALLOW */
+        BPF_STMT(BPF_RET, SECCOMP_RET_KILL),
+        BPF_STMT(BPF_RET, SECCOMP_RET_ALLOW),
+    };
+    struct sock_fprog prog;
+    prog.len = (unsigned short)(sizeof(f)/sizeof(f[0]));
+    prog.filter = f;
+    if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog, 0, 0) < 0) {
+        axiom_log(LOG_ERROR,"seccomp: PDEATHSIG guard install failed: %s\n",strerror(errno));
+        return -1;
+    }
+    return 0;
+}
+
 AXIOM_STATIC_ASSERT(sizeof(struct sock_filter) == 8, sock_filter_size);
 

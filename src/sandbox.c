@@ -6,6 +6,7 @@
 #include <grp.h>
 #include <linux/securebits.h>
 #include <linux/limits.h>
+#include <poll.h>
 
 static int pivot_into(const char *new_root, const char *name)
 {
@@ -85,20 +86,29 @@ static int drop_caps(void)
     return 0;
 }
 
-static void scrub_fds(int keep)
+static void scrub_fds(int keep, int keep2)
 {
-    /* Close every inherited fd above stderr except the report pipe.
-       close_range(2) first (kernel >= 5.9): two ranges bracket keep so it
-       is never inside a closed range -- keep==3 (closed stderr) starts
-       the upper range at 4, preserving the report pipe. Fallbacks:
-       /proc/self/fd scan (error-checked), then a loop bounded by the
-       inherited soft RLIMIT_NOFILE (scrub runs before it is lowered). */
+    /* Close every inherited fd above stderr except keep/keep2 (the report
+       pipe and, in child_run, the parent pidfd used for the
+       parent-death recheck after the credential drop; -1 = none).
+       close_range(2) first (kernel >= 5.9): ranges are closed around
+       each kept fd so a kept fd is never inside a closed range.
+       Fallbacks: /proc/self/fd scan (error-checked), then a loop bounded
+       by the inherited soft RLIMIT_NOFILE (scrub runs before it is
+       lowered). */
 #ifdef SYS_close_range
     {
-        unsigned int first_hi = keep >= 3 ? (unsigned int)keep + 1U : 3U;
-        int ok = 1;
-        if (keep > 3 && syscall(SYS_close_range, 3U, (unsigned int)keep - 1U, 0U) < 0) ok = 0;
-        if (ok && syscall(SYS_close_range, first_hi, ~0U, 0U) < 0) ok = 0;
+        unsigned int keeps[2];
+        unsigned int start = 3U;
+        int ok = 1, nk = 0, i;
+        if (keep >= 3) keeps[nk++] = (unsigned int)keep;
+        if (keep2 >= 3) keeps[nk++] = (unsigned int)keep2;
+        if (nk == 2 && keeps[0] > keeps[1]) { unsigned int t = keeps[0]; keeps[0] = keeps[1]; keeps[1] = t; }
+        for (i = 0; i < nk; i++) {
+            if (keeps[i] >= start && syscall(SYS_close_range, start, keeps[i] - 1U, 0U) < 0) { ok = 0; break; }
+            start = keeps[i] + 1U;
+        }
+        if (ok && syscall(SYS_close_range, start, ~0U, 0U) < 0) ok = 0;
         if (ok) return;
     }
 #endif
@@ -111,7 +121,7 @@ static void scrub_fds(int keep)
                 int fd;
                 if (de->d_name[0] == '.') continue;
                 fd = atoi(de->d_name);
-                if (fd > 2 && fd != keep && fd != dfd) close(fd);
+                if (fd > 2 && fd != keep && fd != keep2 && fd != dfd) close(fd);
             }
             {
                 int scan_err = (errno != 0);
@@ -125,7 +135,7 @@ static void scrub_fds(int keep)
         rlim_t lim = 1024, i;
         if (getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur > 3 && rl.rlim_cur != RLIM_INFINITY)
             lim = rl.rlim_cur;
-        for (i = 3; i < lim; i++) if ((int)i != keep) close((int)i);
+        for (i = 3; i < lim; i++) if ((int)i != keep && (int)i != keep2) close((int)i);
     }
 }
 
@@ -157,7 +167,7 @@ int child_run(void *arg)
     }
     /* Scrub before lowering RLIMIT_NOFILE: opendir("/proc/self/fd") needs
        a free fd slot even when the parent inherited a crowded fd table. */
-    scrub_fds(cfg->report_fd);
+    scrub_fds(cfg->report_fd, cfg->parent_pidfd);
     rl.rlim_cur=16;rl.rlim_max=16;
     if(setrlimit(RLIMIT_NOFILE,&rl)<0){_exit(AXIOM_CHILD_ERR_SETUP);}
     rl.rlim_cur=cfg->as_limit;rl.rlim_max=cfg->as_limit;
@@ -175,12 +185,28 @@ int child_run(void *arg)
     axiom_log(LOG_DEBUG,"child: capabilities dropped\n");
     /* The credential change in drop_caps clears PDEATHSIG in the kernel
        (verified empirically: setuid disarms it), so re-arm after the drop.
-       shortcut: parent death in the setuid->re-arm window (microseconds)
-       is not rechecked — post-drop liveness probes from inside the
-       namespace are unreliable (hidepid hides the parent, and kill()
-       numbers are translated to this namespace). */ 
+       The setuid->re-arm window is closed race-free by rechecking parent
+       liveness through the pidfd the parent opened on itself before the
+       clone: poll it AFTER re-arming. If the parent died anywhere up to
+       the poll, the pidfd reads POLLIN and we exit; if it dies after the
+       poll, the re-armed PDEATHSIG delivers SIGKILL. (Post-drop probes
+       via /proc or kill() from inside the namespace are unreliable:
+       hidepid hides the parent and numbers are namespace-translated.)
+       The poll runs before any seccomp filter is installed because the
+       whitelist profiles do not include poll; the pidfd is closed here
+       so it never crosses execve into the guest. */
     (void)prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
+    if(cfg->parent_pidfd >= 0) {
+        struct pollfd pfd;
+        int pr;
+        pfd.fd = cfg->parent_pidfd; pfd.events = POLLIN; pfd.revents = 0;
+        do { pr = poll(&pfd, 1, 0); } while (pr < 0 && errno == EINTR);
+        close(cfg->parent_pidfd); cfg->parent_pidfd = -1;
+        if (pr < 0 || (pr > 0 && (pfd.revents & (POLLIN|POLLHUP|POLLERR))))
+            _exit(AXIOM_CHILD_ERR_SETUP);
+    }
     if(cfg->seccomp_enforce && apply_whitelist_profile(cfg->seccomp_dynamic)<0){_exit(AXIOM_CHILD_ERR_SECCOMP);}
+    if(!cfg->seccomp_enforce && apply_pdeath_guard()<0){_exit(AXIOM_CHILD_ERR_SECCOMP);}
     {unsigned char ready=1; ssize_t w;
      do { w = write(cfg->report_fd,&ready,1); } while(w<0 && errno==EINTR);
      (void)w;}
@@ -202,7 +228,7 @@ int hash_run(void *arg)
     (void)prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
     memset(frame, 0, sizeof(frame));
     frame[0] = 'U';
-    scrub_fds(cfg->report_fd);
+    scrub_fds(cfg->report_fd, -1);
     if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) < 0) goto out;
     if (pivot_into(cfg->root_path, cfg->pivot_old_name) < 0) goto out;
     fd = open(cfg->exec_path, O_RDONLY|O_CLOEXEC|O_NONBLOCK);
