@@ -251,7 +251,12 @@ rm_audit "$SELF/../build/audits/$badname.audit.json"
 errf=$(mktemp)
 timeout -k 2 20 "$Z" --root="$D/roots/exit42" --seccomp-enforce -- "bin/$badname" </dev/null >/dev/null 2>"$errf"; e=$?
 if skip_if "$e" "scenario 82: invalid UTF-8 path refused pre-launch"; then
-  echo "  diag: stderr='$(tail -2 "$errf")' procs=$(ls /proc | grep -c '^[0-9]') pids=$(cat /sys/fs/cgroup/pids.current 2>/dev/null)/$(cat /sys/fs/cgroup/pids.max 2>/dev/null) nproc_ulimit=$(ulimit -u)"
+  echo "  diag: e=$e timeout=$(command -v timeout) tver=$(timeout --version 2>&1 | head -1)"
+  echo "  diag: errf_hex=$(od -An -c "$errf" | head -3 | tr '\n' ' ')"
+  errf2=$(mktemp)
+  "$Z" --root="$D/roots/exit42" --seccomp-enforce -- "bin/$badname" </dev/null >/dev/null 2>"$errf2"; e2=$?
+  echo "  diag2: direct_ec=$e2 errf2_hex=$(od -An -c "$errf2" | head -3 | tr '\n' ' ')"
+  rm -f "$errf2"
 elif [[ $e -eq 1 && ! -e "$SELF/../build/audits/$badname.audit.json" ]]; then pass "scenario 82: invalid UTF-8 path refused pre-launch"; else fail "scenario 82: invalid UTF-8 path refused pre-launch" "ec=$e"; fi
 rm -f "$errf"
 rm -f "$D/roots/exit42/bin/$badname"
