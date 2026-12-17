@@ -26,6 +26,7 @@ make pre-commit-check  # check for tab indentation issues
 
 ```sh
 make STATIC=0              # PIE (ASLR-hardened) build instead of static
+make STATIC=musl           # musl static-PIE (dist build; needs musl-tools)
 make CC=clang              # use a different compiler
 make CFLAGS="-O3 -march=native"  # custom flags
 ```

@@ -3,7 +3,7 @@
   <h1>Z-Jail</h1>
   <p>
     Multi-layer sandbox for native code execution on Linux.<br/>
-    Seven ordered isolation layers — no external dependencies, ~940 KiB static-PIE binary (dist, stripped).
+    Seven ordered isolation layers — zero external dependencies, ~106 KiB static-PIE binary (musl dist, stripped).
   </p>
   <img src="https://img.shields.io/badge/platform-Linux%205.4%2B-blue?style=flat-square"/>
   <img src="https://img.shields.io/badge/language-C99-lightgrey?style=flat-square"/>
@@ -66,7 +66,7 @@ Existing sandboxing solutions make trade-offs:
 |                    | **Z-Jail**  | **Firecracker** | **gVisor** | **bwrap** | **nsjail** |
 |--------------------|-------------|-----------------|------------|-----------|------------|
 | External deps      | **zero**    | libc, seccomp   | Go runtime | libc      | libc, protobuf |
-| Binary size        | **~940 KiB** | 20+ MiB         | 40+ MiB    | ~70 KiB   | ~1 MiB     |
+| Binary size        | **~106 KiB** (musl dist) | 20+ MiB         | 40+ MiB    | ~70 KiB   | ~1 MiB     |
 | VM isolation       | no          | yes (microVM)   | no (sandbox)| no        | no        |
 | seccomp whitelist  | **yes**     | no              | yes        | optional  | yes        |
 | Content hashing    | **yes**     | no              | no         | no        | no         |
@@ -473,7 +473,7 @@ A WSL2 run on the same hardware is also reported in
 
 | Metric | Value |
 |--------|-------|
-| Binary size | ~938 KiB stripped (dist build; ~1.1 MiB unstripped with `-g`) |
+| Binary size | 108,584 B stripped (musl dist build); 969,016 B stripped (glibc static build) |
 | Mean sandbox latency | **2.31 ± 0.56 ms** (95% CI [2.16, 2.47]) |
 | Peak RSS | **1.61 MiB** |
 | Lines of code (core) | ~800 |
