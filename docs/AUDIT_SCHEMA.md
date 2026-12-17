@@ -66,11 +66,25 @@ print('chain OK')
 PY
 ```
 
+### External anchor (`--audit-anchor=<cmd>`)
+
+With `--audit-anchor=<cmd>`, after each record is written and synced the
+parent runs `<cmd> <tip-hash> <audit-path>` directly (no shell), where
+`<tip-hash>` is the digest of the record just written — the `prev_hash`
+the next record will carry. Anchors are delivered in chain order (the
+audit flock is held across write and anchor). The command must be an
+absolute path to a regular executable owned by the effective uid and not
+group/world-writable; anything else is refused before launch, as are the
+combinations with `--no-audit` and `--quiet`. A non-zero anchor exit makes
+the run exit 1 even though the local record is durable. The external
+store receiving the tips is operator infrastructure; comparing the local
+chain tip against the anchored sequence detects a locally recomputed
+chain.
+
 ### Residual limitation
 
 The chain is tamper-evident relative to an externally anchored tip: a
 privileged adversary (root) holds `CAP_LINUX_IMMUTABLE`/`CAP_DAC_OVERRIDE`, can
-clear `+a`, and can recompute a self-consistent chain. Defending against the
-host's own superuser requires an external trust anchor (per-record signing with
-off-host keys, or remote log forwarding), which is outside the zero-dependency
-design.
+clear `+a`, and can recompute a self-consistent local chain. Without an
+external anchor that rewritten chain is indistinguishable from the local
+file alone.

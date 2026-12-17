@@ -17,10 +17,16 @@ mechanisms (see `docs/AUDIT_SCHEMA.md`):
   detectable by an external verifier); symlink redirection of any audit
   path component (pinned dirfd walk, `O_NOFOLLOW`/`RESOLVE_NO_SYMLINKS`
   final open); non-owner writers (DAC 0600).
-- Out of scope (inherent): tampering by root / `CAP_LINUX_IMMUTABLE`, which can
-  clear the append-only flag and recompute a self-consistent chain. This
-  requires an external trust anchor (off-host signing or remote forwarding),
-  which is outside the zero-dependency design.
+- External anchor (opt-in `--audit-anchor=<cmd>`): after each record is
+  written and synced, the chain tip is delivered to an operator-supplied
+  command (`<cmd> <tip-hash> <audit-path>`, no shell; the command must be an
+  absolute path to a root-owned, non-group/world-writable executable). A
+  recomputed local chain then conflicts with the tips already delivered
+  off-host. A failing anchor exits 1. The anchor endpoint itself is an
+  operator-trusted component outside the guest's reach.
+- Residual: tampering by root / `CAP_LINUX_IMMUTABLE` can clear the
+  append-only flag and recompute a self-consistent local chain; without an
+  external anchor that rewritten chain is indistinguishable locally.
 
 ## Out of scope
 - Kernel zero-days, including via the allowed syscall surface, and host/hypervisor bugs
@@ -39,7 +45,11 @@ mechanisms (see `docs/AUDIT_SCHEMA.md`):
 - Default profile targets statically linked binaries (mprotect restricted to non-EXEC); the opt-in `--dynamic` profile additionally requires the staged root to stay read-only for the guest
 - `--self-hash=<hex>` is configured in production deployments
 - Parent-death handling uses `PR_SET_PDEATHSIG=SIGKILL` armed in the
-  child; a guest running without seccomp can clear it, so orphan
-  protection is stated for seccomp-enforced and pre-exec guests
+  child and re-armed after the credential drop (the kernel clears it on
+  `setuid`); a pidfd poll immediately after re-arming closes the drop
+  window race-free. The seccomp profiles contain no `prctl`, and without
+  seccomp a minimal guard filter kills any guest `PR_SET_PDEATHSIG`
+  attempt, so the guest cannot disarm its own parent-death protection
+  in any mode
 - Defaults are insecure: integrity pinning is OFF unless `--self-hash` is given, `--no-audit` is permitted, and there is no fail-closed production profile; production MUST set `--self-hash` and deny `--no-audit`
 - Sandbox manager (privileged parent, audit emitter) is fully trusted; its compromise voids all guest and audit guarantees; no manager sandboxing exists

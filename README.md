@@ -3,7 +3,7 @@
   <h1>Z-Jail</h1>
   <p>
     Multi-layer sandbox for native code execution on Linux.<br/>
-    Seven ordered isolation layers — zero external dependencies, ~106 KiB static-PIE binary (musl dist, stripped).
+    Seven ordered isolation layers — zero external dependencies, ~114 KiB static-PIE binary (musl dist, stripped).
   </p>
   <img src="https://img.shields.io/badge/platform-Linux%205.4%2B-blue?style=flat-square"/>
   <img src="https://img.shields.io/badge/language-C99-lightgrey?style=flat-square"/>
@@ -66,7 +66,7 @@ Existing sandboxing solutions make trade-offs:
 |                    | **Z-Jail**  | **Firecracker** | **gVisor** | **bwrap** | **nsjail** |
 |--------------------|-------------|-----------------|------------|-----------|------------|
 | External deps      | **zero**    | libc, seccomp   | Go runtime | libc      | libc, protobuf |
-| Binary size        | **~106 KiB** (musl dist) | 20+ MiB         | 40+ MiB    | ~70 KiB   | ~1 MiB     |
+| Binary size        | **~114 KiB** (musl dist) | 20+ MiB         | 40+ MiB    | ~70 KiB   | ~1 MiB     |
 | VM isolation       | no          | yes (microVM)   | no (sandbox)| no        | no        |
 | seccomp whitelist  | **yes**     | no              | yes        | optional  | yes        |
 | Content hashing    | **yes**     | no              | no         | no        | no         |
@@ -247,7 +247,7 @@ truncated or overwritten in place. See [docs/AUDIT_SCHEMA.md](docs/AUDIT_SCHEMA.
 
 ```text
 z_jail --root=<dir> [--seccomp-enforce] [--dynamic] [--profile=auto] [--timeout-sec=<s>] [--as-mb=<mb>] [--self-hash=<hex>]
-       [--quiet] [--no-audit] [--verbose] -- <program> [args...]
+       [--audit-anchor=<cmd>] [--quiet] [--no-audit] [--verbose] -- <program> [args...]
 ```
 
 | Flag | Description |
@@ -259,6 +259,7 @@ z_jail --root=<dir> [--seccomp-enforce] [--dynamic] [--profile=auto] [--timeout-
 | `--timeout-sec=<s>` | CPU time limit in seconds (1–3600, default 30) |
 | `--as-mb=<mb>` | Address-space limit in MiB (16–8192, default 256) |
 | `--self-hash=<hex>` | Verify binary matches expected BLAKE2b-256 hash |
+| `--audit-anchor=<cmd>` | After each synced audit record, run `<cmd> <tip-hash> <audit-path>` (external trust anchor; absolute path to a root-owned, non-writable executable) |
 | `--quiet` | Suppress audit output |
 | `--no-audit` | Disable audit file creation entirely |
 | `--verbose` | Enable debug logging |
@@ -306,7 +307,10 @@ When the parent receives SIGINT/SIGTERM/SIGHUP it forwards the signal to
 the guest, waits a 2 s grace (a second signal escalates immediately),
 then SIGKILLs it; the audit verdict is REJECT and the exit code above is
 still the guest's. If the parent dies, the guest's `PR_SET_PDEATHSIG`
-removes it. See `man z_jail` (SIGNALS).
+removes it; the protection is re-armed after the credential drop with a
+pidfd liveness recheck, and a guest cannot clear it in any mode (the
+seccomp profiles contain no `prctl`; without seccomp a minimal guard
+filter kills `PR_SET_PDEATHSIG` attempts). See `man z_jail` (SIGNALS).
 
 ---
 
@@ -365,7 +369,7 @@ These don't need root and run in under 100 ms.
 
 ```sh
 make -C tests setup          # build payloads + test roots
-sudo bash tests/run_tests.sh # 88 scenarios (indexed 0-87)
+sudo bash tests/run_tests.sh # 94 scenarios (indexed 0-93)
 ```
 
 Requires root for namespace creation. The test suite covers:
@@ -473,7 +477,7 @@ A WSL2 run on the same hardware is also reported in
 
 | Metric | Value |
 |--------|-------|
-| Binary size | 108,584 B stripped (musl dist build); 969,016 B stripped (glibc static build) |
+| Binary size | 116,776 B stripped (musl dist build); 981,304 B stripped (glibc static build) |
 | Mean sandbox latency | **2.31 ± 0.56 ms** (95% CI [2.16, 2.47]) |
 | Peak RSS | **1.61 MiB** |
 | Lines of code (core) | ~800 |
@@ -562,7 +566,7 @@ relative.
 - seccomp-BPF jump offset validation (fail closed on overflow)
 - `--no-audit` flag to disable audit file creation
 - `STATIC=1` build option for self-contained binary
-- 88 test scenarios (indexed 0-87) + 23 seccomp unit checks
+- 94 test scenarios (indexed 0-93) + 23 seccomp unit checks
 - `--dynamic` profile (`dynamic-v1`) for dynamically linked targets
 - man page, completions (bash, zsh, fish)
 - seccomp robustness benchmark
