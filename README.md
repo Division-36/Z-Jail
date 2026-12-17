@@ -472,15 +472,17 @@ Requires root for namespace creation. The test suite covers:
 Measured on native Ubuntu 26.04 LTS (kernel 7.0.0, Intel i7-11800H, 4 vCPUs,
 3.8 GiB RAM), 50 samples per tool, uniform workload (a freestanding static
 binary whose body is `exit_group(0)`), timed with a `getrusage` harness.
-A WSL2 run on the same hardware is also reported in
-[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
+A current WSL2 run (2026-12-17, kernel `6.18.58.1-microsoft-standard-WSL2`)
+measures z_jail at **4.85 ± 0.36 ms** (95% CI [4.75, 4.95], 0.84 MiB mean
+peak RSS); see [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) for the full
+methodology and raw data.
 
 | Metric | Value |
 |--------|-------|
 | Binary size | 116,776 B stripped (musl dist build); 981,304 B stripped (glibc static build) |
 | Mean sandbox latency | **2.31 ± 0.56 ms** (95% CI [2.16, 2.47]) |
 | Peak RSS | **1.61 MiB** |
-| Lines of code (core) | ~800 |
+| Lines of code (core) | 1,861 (`src` + `include`) |
 
 ### Head-to-head (same host, same methodology)
 
