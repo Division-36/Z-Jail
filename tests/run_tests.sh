@@ -13,10 +13,18 @@ test_ok_dyn() {
   skip_if "$e" "$1" && return
   if [[ $e -eq 0 ]]; then pass "$1"; else fail "$1" "ec=$e"; fi
 }
-skip_if() { local e=$1; [ "$e" = "125" ] && { skip "$2"; return 0; }; return 1; }
+skip_if() { local e=$1; [ "$e" = "125" ] && { S=$((S+1)); msg "$2" "SKIP (ec=125)"; return 0; }; return 1; }
+# Audit files are append-only by design (chattr +a), so plain rm fails on
+# filesystems that honor the flag (ext4/xfs/btrfs). Clear the flag first.
+rm_audit() { chattr -a "$@" 2>/dev/null; rm -f "$@" 2>/dev/null; }
 echo "=== Z-Jail Test Suite ==="
 make -C "$SELF" setup >/dev/null || { echo "test setup FAILED"; exit 1; }
 mkdir -p "$D/audits"
+# The suite owns the repo-root build/audits/ directory: audit files are
+# append-only by design (chattr +a), so reset it (flag first) each run.
+chattr -R -a "$SELF/../build/audits" 2>/dev/null
+rm -rf "$SELF/../build/audits" 2>/dev/null
+mkdir -p "$SELF/../build/audits"
 test_b2b() {
   local o; o="$("$D/blake2b_known" 2>&1)"; local e=$?
   if [[ $e -ne 0 ]] || echo "$o" | grep -q "MISMATCH"; then fail "$1" "ec=$e: $o"; else pass "$1"; fi
@@ -94,7 +102,7 @@ test_ok "scenario 31: RLIMIT_NOFILE bounds open" "$D/roots/openmany" bin/payload
 test_ec "scenario 32: no packet/mount/caps without seccomp" 0 --root="$D/roots/privilege" -- bin/payload_privilege
 test_ok_dyn "scenario 33: dynamic exec chain" "$D/roots/dynchain" bin/payload_dynamic_exec
 test_ok_dyn "scenario 34: guest uid/gid + cwd under --dynamic" "$D/roots/getids" bin/payload_getids
-rm -f "$SELF/../build/audits/hello_static.audit.json"; mkdir -p "$SELF/../build/audits"
+rm_audit "$SELF/../build/audits/hello_static.audit.json"; mkdir -p "$SELF/../build/audits"
 (cd "$SELF/.." && pe "$D/roots/hello" bin/hello_static >/dev/null 2>&1); e1=$?
 (cd "$SELF/.." && pe "$D/roots/hello" bin/hello_static >/dev/null 2>&1); e2=$?
 if [[ $e1 -eq 125 || $e2 -eq 125 ]]; then skip "scenario 35: audit hash-chain verifies"
@@ -132,10 +140,11 @@ test_ec "scenario 51: exit code 255 propagation" 255 --root="$D/roots/exit255" -
 test_ec "scenario 52: dynamic missing libc only (127)" 127 --root="$D/roots/dyn_nolibc" --dynamic -- bin/hello_dynamic
 mkdir -p "$SELF/../build/audits"
 printf 'VICTIM' > "$SELF/../build/audits/victim.txt"
-ln -sf victim.txt "$SELF/../build/audits/hello_static.audit.json"
+rm_audit "$SELF/../build/audits/hello_static.audit.json"
+ln -sfn victim.txt "$SELF/../build/audits/hello_static.audit.json"
 (cd "$SELF/.." && pe "$D/roots/hello" bin/hello_static >/dev/null 2>&1); e=$?
 victim=$(cat "$SELF/../build/audits/victim.txt" 2>/dev/null)
-rm -f "$SELF/../build/audits/hello_static.audit.json" "$SELF/../build/audits/victim.txt"
+rm_audit "$SELF/../build/audits/hello_static.audit.json" "$SELF/../build/audits/victim.txt"
 if skip_if "$e" "scenario 53: audit symlink refused, victim intact"; then :; elif [[ $e -eq 1 && $victim = "VICTIM" ]]; then pass "scenario 53: audit symlink refused, victim intact"; else fail "scenario 53: audit symlink refused, victim intact" "ec=$e victim='$victim'"; fi
 zj_tmp=$(mktemp -d)
 (cd "$zj_tmp" && timeout -k 2 20 "$Z" --root="$D/roots/hello" --seccomp-enforce -- bin/hello_static </dev/null >/dev/null 2>/dev/null); e=$?
@@ -146,9 +155,9 @@ rec=json.loads(open(os.environ['AUDIT_FILE']).readlines()[-1])
 want=hashlib.blake2b(open(os.environ['TARGET_FILE'],'rb').read(),digest_size=32).hexdigest()
 assert rec['content_fingerprint']==want, (rec['content_fingerprint'],want)
 "; then pass "scenario 54: fingerprint cwd independence"; else fail "scenario 54: fingerprint cwd independence" "fingerprint mismatch"; fi
-chattr -a "$zj_tmp/build/audits/hello_static.audit.json" 2>/dev/null; rm -rf "$zj_tmp"
+chattr -R -a "$zj_tmp/build/audits" 2>/dev/null; rm -rf "$zj_tmp"
 cp "$D/roots/exit42/bin/payload_exit42" "$D/roots/exit42/bin/weird\"name"
-rm -f "$SELF/../build/audits/weird\"name.audit.json"
+rm_audit "$SELF/../build/audits/weird\"name.audit.json"
 (cd "$SELF/.." && timeout -k 2 20 "$Z" --root="$D/roots/exit42" --seccomp-enforce -- 'bin/weird"name' </dev/null >/dev/null 2>/dev/null); e=$?
 if skip_if "$e" "scenario 55: audit JSON escapes special chars"; then :; elif [[ $e -ne 42 ]]; then fail "scenario 55: audit JSON escapes special chars" "ec=$e"
 elif AUDIT_FILE="$SELF/../build/audits/weird\"name.audit.json" python3 -c "
@@ -174,9 +183,9 @@ test_ec "scenario 69: --timeout-sec=0 rejected" 1 --root="$D/roots/hello" --time
 test_ec "scenario 70: --as-mb out of range rejected" 1 --root="$D/roots/hello" --as-mb=99999 -- bin/hello_static
 test_ok_dyn "scenario 71: closefrom under --dynamic" "$D/roots/dynclosefrom" bin/payload_closefrom
 test_ok_dyn "scenario 72: openat2 under --dynamic" "$D/roots/dynopenat2" bin/payload_openat2
-rm -f "$SELF/../build/audits/payload_exit42.audit.json"
+rm_audit "$SELF/../build/audits/payload_exit42.audit.json"
 ( ulimit -f 0; (cd "$SELF/.." && timeout -k 2 20 "$Z" --root="$D/roots/exit42" --seccomp-enforce -- bin/payload_exit42 >/dev/null 2>/dev/null) ); e=$?
-chattr -a "$SELF/../build/audits/payload_exit42.audit.json" 2>/dev/null; rm -f "$SELF/../build/audits/payload_exit42.audit.json"
+rm_audit "$SELF/../build/audits/payload_exit42.audit.json"
 if skip_if "$e" "scenario 73: audit write failure exits 1"; then :; elif [[ $e -eq 1 ]]; then pass "scenario 73: audit write failure exits 1"; else fail "scenario 73: audit write failure exits 1" "ec=$e (want 1)"; fi
 rm -rf /tmp/zj_linktest; mkdir -p /tmp/zj_linktest/victimdir /tmp/zj_linktest/work
 printf 'SECRET' > /tmp/zj_linktest/victimdir/keep.txt
@@ -184,7 +193,7 @@ ln -s /tmp/zj_linktest/victimdir /tmp/zj_linktest/work/build
 (cd /tmp/zj_linktest/work && timeout -k 2 20 "$Z" --root="$D/roots/hello" --seccomp-enforce -- bin/hello_static </dev/null >/dev/null 2>&1); e=$?
 if skip_if "$e" "scenario 74: audit intermediate symlink refused"; then :; elif [[ $e -eq 1 && ! -e /tmp/zj_linktest/victimdir/audits ]]; then pass "scenario 74: audit intermediate symlink refused"; else fail "scenario 74: audit intermediate symlink refused" "ec=$e"; fi
 rm -rf /tmp/zj_linktest
-rm -f "$SELF/../build/audits/tool.audit.json"
+rm_audit "$SELF/../build/audits/tool.audit.json"
 (cd "$SELF/.." && timeout -k 2 20 "$Z" --root="$D/roots/abslink" --seccomp-enforce -- bin/tool >/dev/null 2>&1); e=$?
 if skip_if "$e" "scenario 75: fingerprint follows jail symlink"; then :; elif [[ $e -ne 42 ]]; then fail "scenario 75: fingerprint follows jail symlink" "ec=$e (want 42)"
 elif AUDIT_FILE="$SELF/../build/audits/tool.audit.json" TARGET_FILE="$D/roots/abslink/usr/bin/tool" python3 -c "
@@ -194,7 +203,7 @@ want=hashlib.blake2b(open(os.environ['TARGET_FILE'],'rb').read(),digest_size=32)
 assert rec['content_fingerprint']==want, (rec['content_fingerprint'],want)
 "; then pass "scenario 75: fingerprint follows jail symlink"; else fail "scenario 75: fingerprint follows jail symlink" "fingerprint mismatch"; fi
 test_ok "scenario 76: guest inherits bare SIGXFSZ disposition" "$D/roots/sigxfsz" bin/payload_sigxfsz
-rm -f "$SELF/../build/audits/payload_spin.audit.json"
+rm_audit "$SELF/../build/audits/payload_spin.audit.json"
 (cd "$SELF/.." && exec "$Z" --root="$D/roots/spin" --seccomp-enforce --timeout-sec=30 -- bin/payload_spin </dev/null >/dev/null 2>&1) & zp=$!
 sleep 0.5; kill -TERM $zp; wait $zp; e=$?
 if skip_if "$e" "scenario 77: SIGTERM forwarded, escalation after grace"; then :; elif [[ $e -ne 1 ]]; then fail "scenario 77: SIGTERM forwarded, escalation after grace" "ec=$e (want 1)"
@@ -203,7 +212,7 @@ import json,os
 rec=json.loads(open(os.environ['AUDIT_FILE']).readlines()[-1])
 assert rec['verdict']=='REJECT' and rec['exit_code']==-9, rec
 "; then pass "scenario 77: SIGTERM forwarded, escalation after grace"; else fail "scenario 77: SIGTERM forwarded, escalation after grace" "audit mismatch"; fi
-rm -f "$SELF/../build/audits/payload_sigterm42.audit.json"
+rm_audit "$SELF/../build/audits/payload_sigterm42.audit.json"
 (cd "$SELF/.." && exec "$Z" --root="$D/roots/sigterm42" --seccomp-enforce -- bin/payload_sigterm42 </dev/null >/dev/null 2>&1) & zp=$!
 sleep 0.5; kill -TERM $zp; wait $zp; e=$?
 if skip_if "$e" "scenario 78: handler guest exits 42, verdict REJECT"; then :; elif [[ $e -ne 42 ]]; then fail "scenario 78: handler guest exits 42, verdict REJECT" "ec=$e (want 42)"
@@ -225,7 +234,7 @@ elif [ $gone -eq 1 ]; then pass "scenario 80: parent SIGKILL reaps guest via PDE
 else fail "scenario 80: parent SIGKILL reaps guest via PDEATHSIG" "guest $gp still alive"; fi
 badname=$(printf 'bad\001name')
 cp "$D/roots/exit42/bin/payload_exit42" "$D/roots/exit42/bin/$badname"
-rm -f "$SELF/../build/audits/$badname.audit.json"
+rm_audit "$SELF/../build/audits/$badname.audit.json"
 (cd "$SELF/.." && timeout -k 2 20 "$Z" --root="$D/roots/exit42" --seccomp-enforce -- "bin/$badname" >/dev/null 2>&1); e=$?
 if skip_if "$e" "scenario 81: control-char path round-trips in audit"; then :; elif [[ $e -ne 42 ]]; then fail "scenario 81: control-char path round-trips in audit" "ec=$e (want 42)"
 elif BADNAME="$badname" python3 -c "
@@ -235,15 +244,15 @@ assert cands, 'no audit file'
 rec=json.loads(open(cands[0]).readlines()[-1])
 assert rec['executable']=='bin/'+os.environ['BADNAME'], repr(rec['executable'])
 "; then pass "scenario 81: control-char path round-trips in audit"; else fail "scenario 81: control-char path round-trips in audit" "audit mismatch"; fi
-rm -f "$D/roots/exit42/bin/$badname" "$SELF/../build/audits/$badname.audit.json"
+rm -f "$D/roots/exit42/bin/$badname"; rm_audit "$SELF/../build/audits/$badname.audit.json"
 badname=$(printf 'bad\377name')
 cp "$D/roots/exit42/bin/payload_exit42" "$D/roots/exit42/bin/$badname"
-rm -f "$SELF/../build/audits/$badname.audit.json"
+rm_audit "$SELF/../build/audits/$badname.audit.json"
 timeout -k 2 20 "$Z" --root="$D/roots/exit42" --seccomp-enforce -- "bin/$badname" </dev/null >/dev/null 2>&1; e=$?
 if skip_if "$e" "scenario 82: invalid UTF-8 path refused pre-launch"; then :; elif [[ $e -eq 1 && ! -e "$SELF/../build/audits/$badname.audit.json" ]]; then pass "scenario 82: invalid UTF-8 path refused pre-launch"; else fail "scenario 82: invalid UTF-8 path refused pre-launch" "ec=$e"; fi
 rm -f "$D/roots/exit42/bin/$badname"
 cp "$D/roots/exit42/bin/payload_exit42" "$D/roots/exit42/bin/café"
-rm -f "$SELF/../build/audits/café.audit.json"
+rm_audit "$SELF/../build/audits/café.audit.json"
 (cd "$SELF/.." && timeout -k 2 20 "$Z" --root="$D/roots/exit42" --seccomp-enforce -- "bin/café" >/dev/null 2>&1); e=$?
 if skip_if "$e" "scenario 83: valid UTF-8 path round-trips"; then :; elif [[ $e -ne 42 ]]; then fail "scenario 83: valid UTF-8 path round-trips" "ec=$e (want 42)"
 elif AUDIT_FILE="$SELF/../build/audits/café.audit.json" python3 -c "
@@ -251,7 +260,7 @@ import json,os
 rec=json.loads(open(os.environ['AUDIT_FILE']).readlines()[-1])
 assert rec['executable']=='bin/café', repr(rec['executable'])
 "; then pass "scenario 83: valid UTF-8 path round-trips"; else fail "scenario 83: valid UTF-8 path round-trips" "audit mismatch"; fi
-rm -f "$D/roots/exit42/bin/café" "$SELF/../build/audits/café.audit.json"
+rm -f "$D/roots/exit42/bin/café"; rm_audit "$SELF/../build/audits/café.audit.json"
 out=$(timeout -k 2 20 "$Z" --root="$D/roots/hello_dynamic" --seccomp-enforce -- bin/hello_dynamic </dev/null 2>&1 >/dev/null); e=$?
 if skip_if "$e" "scenario 84: static profile refuses dynamic target with hint"; then :; elif [[ $e -eq 1 && $out == *"--dynamic"* ]]; then pass "scenario 84: static profile refuses dynamic target with hint"; else fail "scenario 84: static profile refuses dynamic target with hint" "ec=$e out='$out'"; fi
 test_ec "scenario 85: --profile=auto selects dynamic" 0 --profile=auto --root="$D/roots/hello_dynamic" -- bin/hello_dynamic
@@ -262,7 +271,7 @@ test_ec "scenario 87: --profile=bogus rejected" 1 --profile=bogus --root="$D/roo
 test_ec "scenario 88: no-seccomp guest cannot disarm PDEATHSIG" 1 --root="$D/roots/pdeathdisarm" -- bin/payload_pdeath_disarm
 # 89: external anchor receives the committed tip (digest of the last
 # record line) after a synced write.
-rm -f "$SELF/../build/audits/hello_static.audit.json"
+rm_audit "$SELF/../build/audits/hello_static.audit.json"
 zj_anchor_dir=$(mktemp -d)
 printf '#!/bin/sh\nprintf "%%s" "$1" > "%s/tip"\n' "$zj_anchor_dir" > "$zj_anchor_dir/anchor.sh"
 chmod 0700 "$zj_anchor_dir/anchor.sh"
