@@ -5,5 +5,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
-    - run: make -f Makefile.coverage && make -C tests setup
-    - run: sudo bash tests/run_tests.sh
+    - run: bash scripts/run_coverage.sh
