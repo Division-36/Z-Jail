@@ -248,17 +248,13 @@ rm -f "$D/roots/exit42/bin/$badname"; rm_audit "$SELF/../build/audits/$badname.a
 badname=$(printf 'bad\377name')
 cp "$D/roots/exit42/bin/payload_exit42" "$D/roots/exit42/bin/$badname"
 rm_audit "$SELF/../build/audits/$badname.audit.json"
-errf=$(mktemp)
-timeout -k 2 20 "$Z" --root="$D/roots/exit42" --seccomp-enforce -- "bin/$badname" </dev/null >/dev/null 2>"$errf"; e=$?
-if skip_if "$e" "scenario 82: invalid UTF-8 path refused pre-launch"; then
-  echo "  diag: e=$e timeout=$(command -v timeout) tver=$(timeout --version 2>&1 | head -1)"
-  echo "  diag: errf_hex=$(od -An -c "$errf" | head -3 | tr '\n' ' ')"
-  errf2=$(mktemp)
-  "$Z" --root="$D/roots/exit42" --seccomp-enforce -- "bin/$badname" </dev/null >/dev/null 2>"$errf2"; e2=$?
-  echo "  diag2: direct_ec=$e2 errf2_hex=$(od -An -c "$errf2" | head -3 | tr '\n' ' ')"
-  rm -f "$errf2"
-elif [[ $e -eq 1 && ! -e "$SELF/../build/audits/$badname.audit.json" ]]; then pass "scenario 82: invalid UTF-8 path refused pre-launch"; else fail "scenario 82: invalid UTF-8 path refused pre-launch" "ec=$e"; fi
-rm -f "$errf"
+# No timeout wrapper here: some coreutils implementations (uutils, now
+# shipped by GitHub runners) reject non-UTF-8 argv with exit 125 before
+# running anything, which would masquerade as "namespaces unavailable".
+# The target refuses pre-launch (or exits immediately if it ever ran),
+# so it cannot hang.
+"$Z" --root="$D/roots/exit42" --seccomp-enforce -- "bin/$badname" </dev/null >/dev/null 2>&1; e=$?
+if skip_if "$e" "scenario 82: invalid UTF-8 path refused pre-launch"; then :; elif [[ $e -eq 1 && ! -e "$SELF/../build/audits/$badname.audit.json" ]]; then pass "scenario 82: invalid UTF-8 path refused pre-launch"; else fail "scenario 82: invalid UTF-8 path refused pre-launch" "ec=$e"; fi
 rm -f "$D/roots/exit42/bin/$badname"
 cp "$D/roots/exit42/bin/payload_exit42" "$D/roots/exit42/bin/café"
 rm_audit "$SELF/../build/audits/café.audit.json"
