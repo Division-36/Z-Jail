@@ -9,10 +9,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
+    - run: test "v$(cat VERSION)" = "$GITHUB_REF_NAME"
     - run: make check
     - run: make -C tests setup && ./tests/build/seccomp_filter_test && ./tests/build/blake2b_known > /dev/null
+    - run: sudo bash tests/run_tests.sh
     - run: sudo apt-get install -y musl-tools musl-dev
-    - run: make dist STATIC=musl
+    - run: make clean && make dist STATIC=musl
+    - run: |
+        ./_dist/z_jail --version
+        test "$(./_dist/z_jail --version)" = "Z-Jail/$(cat VERSION)"
+        sz=$(stat -c%s _dist/z_jail); echo "dist binary: $sz bytes"
+        test "$sz" -lt 400000
     - uses: softprops/action-gh-release@v2
       with:
         files: _dist/*.tar.gz
