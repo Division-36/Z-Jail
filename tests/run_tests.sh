@@ -272,12 +272,22 @@ test_ec "scenario 85: --profile=auto selects dynamic" 0 --profile=auto --root="$
 test_ec "scenario 86: --profile=auto selects static" 0 --profile=auto --root="$D/roots/hello" -- bin/hello_static
 test_ec "scenario 87: --profile=bogus rejected" 1 --profile=bogus --root="$D/roots/hello" -- bin/hello_static
 # 88: without seccomp, the PDEATHSIG guard kills a guest that tries to
-# disarm its parent-death protection (signal death -> z_jail exits 1).
-test_ec "scenario 88: no-seccomp guest cannot disarm PDEATHSIG" 1 --root="$D/roots/pdeathdisarm" -- bin/payload_pdeath_disarm
+# disarm its parent-death protection (signal death -> z_jail exits 1),
+# and the audit record proves it was SIGSYS (-31), not any other death.
+rm_audit "$SELF/../build/audits/payload_pdeath_disarm.audit.json"
+run_z --root="$D/roots/pdeathdisarm" -- bin/payload_pdeath_disarm; e=$?
+if skip_if "$e" "scenario 88: no-seccomp guest cannot disarm PDEATHSIG"; then :
+elif [[ $e -ne 1 ]]; then fail "scenario 88: no-seccomp guest cannot disarm PDEATHSIG" "ec=$e (want 1)"
+elif AUDIT_FILE="$SELF/../build/audits/payload_pdeath_disarm.audit.json" python3 -c "
+import json,os
+rec=json.loads(open(os.environ['AUDIT_FILE']).readlines()[-1])
+assert rec['exit_code']==-31 and rec['verdict']=='REJECT', rec
+"; then pass "scenario 88: no-seccomp guest cannot disarm PDEATHSIG (SIGSYS)"
+else fail "scenario 88: no-seccomp guest cannot disarm PDEATHSIG" "audit does not show SIGSYS"; fi
 # 89: external anchor receives the committed tip (digest of the last
 # record line) after a synced write.
 rm_audit "$SELF/../build/audits/hello_static.audit.json"
-zj_anchor_dir=$(mktemp -d)
+zj_anchor_dir=$(mktemp -d "$D/anchor.XXXXXX")
 printf '#!/bin/sh\nprintf "%%s" "$1" > "%s/tip"\n' "$zj_anchor_dir" > "$zj_anchor_dir/anchor.sh"
 chmod 0700 "$zj_anchor_dir/anchor.sh"
 (cd "$SELF/.." && timeout -k 2 20 "$Z" --root="$D/roots/hello" --seccomp-enforce --audit-anchor="$zj_anchor_dir/anchor.sh" -- bin/hello_static >/dev/null 2>&1); e=$?
@@ -292,14 +302,21 @@ assert got==want,(got,want)
 rm -rf "$zj_anchor_dir"
 # 90: a failing anchor is an operator-visible failure (exit 1) after a
 # durable local write.
-zj_anchor_dir=$(mktemp -d)
+zj_anchor_dir=$(mktemp -d "$D/anchor.XXXXXX")
 printf '#!/bin/sh\nexit 3\n' > "$zj_anchor_dir/anchor.sh"
 chmod 0700 "$zj_anchor_dir/anchor.sh"
 (cd "$SELF/.." && timeout -k 2 20 "$Z" --root="$D/roots/hello" --seccomp-enforce --audit-anchor="$zj_anchor_dir/anchor.sh" -- bin/hello_static >/dev/null 2>&1); e=$?
 rm -rf "$zj_anchor_dir"
 if skip_if "$e" "scenario 90: failing audit anchor exits 1"; then :; elif [[ $e -eq 1 ]]; then pass "scenario 90: failing audit anchor exits 1"; else fail "scenario 90: failing audit anchor exits 1" "ec=$e (want 1)"; fi
 # 91/92: anchor misconfiguration is rejected before launch (no guest run).
-test_ec "scenario 91: relative --audit-anchor rejected" 1 --root="$D/roots/hello" --seccomp-enforce --audit-anchor=anchor.sh -- bin/hello_static
+# 91 asserts the diagnostic and that no audit record was written, so it
+# fails if the absolute-path check is removed (the guest would run and the
+# anchor would fail later, still exiting 1).
+rm_audit "$SELF/../build/audits/hello_static.audit.json"
+err=$(cd "$SELF/.." && timeout -k 2 20 "$Z" --root="$D/roots/hello" --seccomp-enforce --audit-anchor=anchor.sh -- bin/hello_static </dev/null 2>&1 >/dev/null); e=$?
+if skip_if "$e" "scenario 91: relative --audit-anchor rejected"; then :
+elif [[ $e -eq 1 && $err == *audit-anchor* && ! -e "$SELF/../build/audits/hello_static.audit.json" ]]; then pass "scenario 91: relative --audit-anchor rejected"
+else fail "scenario 91: relative --audit-anchor rejected" "ec=$e err='$err' audit_record=$([ -e "$SELF/../build/audits/hello_static.audit.json" ] && echo yes || echo no)"; fi
 test_ec "scenario 92: --audit-anchor with --no-audit rejected" 1 --root="$D/roots/hello" --seccomp-enforce --audit-anchor=/bin/true --no-audit -- bin/hello_static
 # 93: parent SIGKILL reaps the guest without seccomp too (PDEATHSIG
 # guard mode; guard must not interfere with SIGKILL delivery).
@@ -312,5 +329,18 @@ if [ -n "$gp" ] && [ $gone -eq 0 ]; then kill -9 $gp 2>/dev/null; fi
 if [ -z "$gp" ]; then fail "scenario 93: parent SIGKILL reaps guest without seccomp" "no guest pid found"
 elif [ $gone -eq 1 ]; then pass "scenario 93: parent SIGKILL reaps guest without seccomp"
 else fail "scenario 93: parent SIGKILL reaps guest without seccomp" "guest $gp still alive"; fi
+# 94: the x32 ABI shares the x86_64 audit arch and sets bit 30 in the
+# syscall number; the guard must strip it (44 = kernel without x32).
+run_z --root="$D/roots/pdeathx32" -- bin/payload_pdeath_x32; e=$?
+if skip_if "$e" "scenario 94: x32 prctl cannot disarm PDEATHSIG"; then :
+elif [[ $e -eq 1 || $e -eq 44 ]]; then pass "scenario 94: x32 prctl cannot disarm PDEATHSIG"
+else fail "scenario 94: x32 prctl cannot disarm PDEATHSIG" "ec=$e (want 1 killed, 44 no x32 ABI)"; fi
+test_unit "scenario 95: sandbox unit tests (parent-death decision)" sandbox_unit_test
+test_ec "scenario 96: --audit-anchor with --quiet rejected" 1 --root="$D/roots/hello" --seccomp-enforce --audit-anchor=/bin/true --quiet -- bin/hello_static
+zj_anchor_dir=$(mktemp -d "$D/anchor.XXXXXX")
+printf '#!/bin/sh\nexit 0\n' > "$zj_anchor_dir/real.sh"; chmod 0700 "$zj_anchor_dir/real.sh"
+ln -s real.sh "$zj_anchor_dir/link.sh"
+test_ec "scenario 97: symlink --audit-anchor rejected" 1 --root="$D/roots/hello" --seccomp-enforce --audit-anchor="$zj_anchor_dir/link.sh" -- bin/hello_static
+rm -rf "$zj_anchor_dir"
 echo;echo "=== $P passed, $F failed, $S skipped ==="
 if [[ $F -gt 0 ]]; then exit $F; elif [[ $S -gt 0 ]]; then echo "refusing to pass with $S skipped scenarios (run as root)"; exit 2; else exit 0; fi

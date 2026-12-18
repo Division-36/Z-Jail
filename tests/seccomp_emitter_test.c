@@ -68,12 +68,13 @@ int main(void){
 	check("dynamic arg rules == 12", axiom_dynamic_arg_rules_size == 12);
 	metrics(1, 42, 163);
 	{int rc = apply_pdeath_guard();
-	 check("pdeath guard install returns 0, 8 insns", rc == 0 && g_copy != NULL && g_len == 8);
-	 if(g_copy && g_len == 8){
+	 check("pdeath guard install returns 0, 9 insns", rc == 0 && g_copy != NULL && g_len == 9);
+	 if(g_copy && g_len == 9){
 		 check("pdeath guard: arch check first", g_copy[0].code == (BPF_LD|BPF_W|BPF_ABS) && g_copy[0].k == 4);
-		 check("pdeath guard: prctl nr 157 targeted", g_copy[3].code == (BPF_JMP|BPF_JEQ) && g_copy[3].k == 157);
-		 check("pdeath guard: option 1 targeted", g_copy[5].code == (BPF_JMP|BPF_JEQ) && g_copy[5].k == 1);
-		 check("pdeath guard: KILL then ALLOW", g_copy[6].k == SECCOMP_RET_KILL && g_copy[7].k == SECCOMP_RET_ALLOW);
+		 check("pdeath guard: x32 bit stripped", g_copy[3].code == (BPF_ALU|BPF_AND) && g_copy[3].k == ~0x40000000U);
+		 check("pdeath guard: prctl nr 157 targeted", g_copy[4].code == (BPF_JMP|BPF_JEQ) && g_copy[4].k == 157);
+		 check("pdeath guard: option 1 targeted", g_copy[6].code == (BPF_JMP|BPF_JEQ) && g_copy[6].k == 1);
+		 check("pdeath guard: KILL then ALLOW", g_copy[7].k == SECCOMP_RET_KILL && g_copy[8].k == SECCOMP_RET_ALLOW);
 	 }}
 	printf("--- %d passed, %d failed ---\n", n_pass, n_fail);
 	free(g_copy);
