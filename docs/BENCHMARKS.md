@@ -11,7 +11,7 @@ Reports stored in `_benchmarks/reports/`.
 
 ## Methodology (current)
 
-- Host: Ubuntu 26.04 LTS, kernel `7.0.0-27-generic`, Intel i7-11800H (4 vCPUs), 3.8 GiB RAM (raw data in `_benchmarks/vm_results/`). A WSL2 run on the same hardware (`_benchmarks/reports/wsl_run/`) is ~2.3x slower for `z_jail` due to virtualization overhead.
+- Host: Ubuntu 26.04 LTS, kernel `7.0.0-27-generic`, Intel i7-11800H (4 vCPUs), 3.8 GiB RAM (raw data in `_benchmarks/vm_results/`). A current WSL2 run on the same hardware (`_benchmarks/reports/wsl_run_20261217/`) measures `z_jail` at 4.85 ms vs 2.31 ms natively (~2.1x) due to virtualization overhead.
 - Uniform workload for every tool: a freestanding, statically linked
   binary whose entire body is `exit_group(0)` (no libc startup), so the
   process passes the `seccomp whitelist` policy and exits cleanly under
@@ -40,10 +40,10 @@ drops capabilities, and
 does `pivot_root` on every run (the `MS_REC|MS_PRIVATE` remount from the
 bug fix also walks the mount table, adding a small amount of setup latency).
 
-Binary size (measured 2026-12-17): musl static-PIE dist build
-**116,776 B** stripped (212,768 B unstripped, text 90,870 B); glibc
-static-PIE build 981,304 B stripped. Source lines of code
-(`src` + `include`): 1,861.
+Binary size (measured 2026-12-18): musl static-PIE dist build
+**116,776 B** stripped (215,776 B unstripped, text 92,166 B); glibc
+static-PIE build 985,400 B stripped. Source lines of code
+(`src` + `include`): 1,937.
 
 ### Current WSL2 run (2026-12-17, commit `619b3a6`)
 

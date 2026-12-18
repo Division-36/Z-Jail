@@ -52,6 +52,7 @@ def run(
     timeout_sec: int | None = None,
     as_mb: int | None = None,
     self_hash: str | None = None,
+    audit_anchor: str | None = None,
     quiet: bool = False,
     no_audit: bool = False,
     env: dict | None = None,
@@ -61,8 +62,11 @@ def run(
 
     ``argv[0]`` is the in-jail executable path. Flags map to the CLI:
     ``dynamic`` selects the dynamic-v1 profile, ``seccomp`` the static
-    whitelist, ``profile_auto`` PT_INTERP-based selection. With neither,
-    the target runs unfiltered (namespaces and capability drop only).
+    whitelist, ``profile_auto`` PT_INTERP-based selection. With none of
+    them the target runs without the syscall whitelist (namespaces,
+    capability drop and the PDEATHSIG guard only). ``audit_anchor`` is an
+    absolute path to an executable that receives each committed audit
+    chain tip; it requires auditing to stay enabled.
     """
     cmd = [_find_binary(), f"--root={root}"]
     if dynamic:
@@ -77,6 +81,8 @@ def run(
         cmd.append(f"--as-mb={as_mb}")
     if self_hash is not None:
         cmd.append(f"--self-hash={self_hash}")
+    if audit_anchor is not None:
+        cmd.append(f"--audit-anchor={audit_anchor}")
     if quiet:
         cmd.append("--quiet")
     if no_audit:

@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/platform-Linux%205.4%2B-blue?style=flat-square"/>
   <img src="https://img.shields.io/badge/language-C99-lightgrey?style=flat-square"/>
   <img src="https://img.shields.io/badge/license-MIT-red?style=flat-square"/>
-  <img src="https://img.shields.io/badge/size-~940%20KiB-green?style=flat-square"/>
+  <img src="https://img.shields.io/badge/size-~114%20KiB-green?style=flat-square"/>
 </div>
 
 ---
@@ -22,7 +22,7 @@
 │  pivot_root       (chroot on steroids)               │
 │  NO_NEW_PRIVS     (no privilege escalation)          │
 │  Capabilities     (drop all, lock securebits)        │
-│  seccomp-BPF      (whitelist-v1: 24 syscalls)        │
+│  seccomp-BPF      (whitelist-v1: 25 syscalls)        │
 │  Audit            (JSON logging + BLAKE2b hashing)   │
 └──────────────────────────────────────────────────────┘
 ```
@@ -170,7 +170,7 @@ capabilities cannot be re-enabled.
 
 ### 7. seccomp-BPF (whitelist-v1)
 A whitelist filter is installed; non-whitelisted calls are terminated.
-Allow-list of 24 syscalls:
+Allow-list of 25 syscalls:
 
 | Syscall | Number | Notes |
 |---------|--------|-------|
@@ -186,6 +186,7 @@ Allow-list of 24 syscalls:
 | `exit_group` | 231 | clean process exit |
 | `rt_sigaction` | 13 | signal handlers |
 | `rt_sigprocmask` | 14 | signal masking |
+| `rt_sigreturn` | 15 | handler return |
 | `getrandom` | 318 | random number source |
 | `clock_gettime` | 228 | timing |
 | `fstat` | 5 | file metadata |
@@ -307,10 +308,12 @@ When the parent receives SIGINT/SIGTERM/SIGHUP it forwards the signal to
 the guest, waits a 2 s grace (a second signal escalates immediately),
 then SIGKILLs it; the audit verdict is REJECT and the exit code above is
 still the guest's. If the parent dies, the guest's `PR_SET_PDEATHSIG`
-removes it; the protection is re-armed after the credential drop with a
-pidfd liveness recheck, and a guest cannot clear it in any mode (the
-seccomp profiles contain no `prctl`; without seccomp a minimal guard
-filter kills `PR_SET_PDEATHSIG` attempts). See `man z_jail` (SIGNALS).
+removes it; the protection is re-armed after the credential drop and
+rechecked through a pidfd plus a pipe whose HUP is published before the
+kernel consumes the parent-death signal, and a guest cannot clear it in
+any mode (the seccomp profiles contain no `prctl`; without seccomp a
+minimal guard filter kills `PR_SET_PDEATHSIG` attempts, masking the x32
+syscall bit). See `man z_jail` (SIGNALS).
 
 ---
 
@@ -321,6 +324,7 @@ filter kills `PR_SET_PDEATHSIG` attempts). See `man z_jail` (SIGNALS).
 - Linux kernel ≥ 5.4 (namespaces, seccomp-BPF, pivot_root)
 - GCC ≥ 11 (tested on 11.4, 13.2, 15.2)
 - No external libraries — just the standard C toolchain
+- For the test suite (root required): python3 and procps (`pgrep`)
 
 ### Commands
 
@@ -369,7 +373,7 @@ These don't need root and run in under 100 ms.
 
 ```sh
 make -C tests setup          # build payloads + test roots
-sudo bash tests/run_tests.sh # 94 scenarios (indexed 0-93)
+sudo bash tests/run_tests.sh # 98 scenarios (indexed 0-97)
 ```
 
 Requires root for namespace creation. The test suite covers:
@@ -441,7 +445,7 @@ Requires root for namespace creation. The test suite covers:
 | 62 | dlopen libm (--dynamic) | ok | Runtime-loadable libraries with staged deps |
 | 63 | pthread_create (--dynamic) | killed | Threads are outside the dynamic profile scope (clone banned) |
 | 64 | util unit tests | unit | hex/BLAKE2b/epoch primitives (10 checks) |
-| 65 | audit unit tests | unit | Chain load/append, partial tail, symlink refusal (16 checks) |
+| 65 | audit unit tests | unit | Chain load/append, partial tail, symlink refusal, concurrent writers (29 checks) |
 | 66 | seccomp emitter structure | unit | Generated BPF shape for both profiles (len, offsets ≤255, ALLOW counts) |
 | 67 | --timeout-sec=1 | killed (CPU) | Spinner stopped by RLIMIT_CPU at the configured limit |
 | 68 | --as-mb=64 | ok (bounded) | Allocation bound follows the flag, not just the default |
@@ -464,6 +468,16 @@ Requires root for namespace creation. The test suite covers:
 | 85 | --profile=auto (dynamic) | ok | Auto-selects the dynamic profile |
 | 86 | --profile=auto (static) | ok | Auto-selects the static profile |
 | 87 | --profile=bogus | exit 1 | Invalid profile value rejected |
+| 88 | PDEATHSIG disarm | killed (SIGSYS) | No-seccomp guard kills a guest clearing its parent-death signal; the audit record shows -31 |
+| 89 | audit anchor tip | ok | Anchor receives the committed chain tip, recomputed from the record |
+| 90 | failing anchor | exit 1 | Anchor failure is operator-visible |
+| 91 | relative anchor | exit 1 | Rejected pre-launch with its diagnostic, no audit record |
+| 92 | anchor + --no-audit | exit 1 | Contradictory options rejected |
+| 93 | parent SIGKILL (guard mode) | guest reaped | Parent-death reaping without a whitelist |
+| 94 | x32 prctl disarm | killed | x32 syscall bit masked by the guard (44 = kernel without x32) |
+| 95 | sandbox unit tests | unit | Parent-death decision: HUP wins over a silent pidfd (9 checks) |
+| 96 | anchor + --quiet | exit 1 | Contradictory options rejected |
+| 97 | symlink anchor | exit 1 | Anchor is pinned with O_NOFOLLOW; a symlink is refused |
 
 ---
 
@@ -479,7 +493,7 @@ methodology and raw data.
 
 | Metric | Value |
 |--------|-------|
-| Binary size | 116,776 B stripped (musl dist build); 981,304 B stripped (glibc static build) |
+| Binary size | 116,776 B stripped (musl dist build); 985,400 B stripped (glibc static build) |
 | Mean sandbox latency | **2.31 ± 0.56 ms** (95% CI [2.16, 2.47]) |
 | Peak RSS | **1.61 MiB** |
 | Lines of code (core) | 1,861 (`src` + `include`) |
@@ -561,14 +575,18 @@ relative.
 
 ## Roadmap
 
-### v1.1.0 (current)
+### v1.2.0 (current)
 - Seven ordered isolation layers
 - BLAKE2b-256 content fingerprinting
 - Audit JSON output with `append_only` tracking and `fdatasync` durability
 - seccomp-BPF jump offset validation (fail closed on overflow)
 - `--no-audit` flag to disable audit file creation
-- `STATIC=1` build option for self-contained binary
-- 94 test scenarios (indexed 0-93) + 23 seccomp unit checks
+- Parent-death protection re-armed after the credential drop and rechecked
+  through a pidfd plus a pipe-HUP detector; a minimal guard keeps a
+  no-whitelist guest from disarming it
+- `--audit-anchor=<cmd>` external trust anchor for the audit chain tip
+- `STATIC=1` glibc static-PIE default; `STATIC=musl` small dist build
+- 98 test scenarios (indexed 0-97) + 23 seccomp unit checks
 - `--dynamic` profile (`dynamic-v1`) for dynamically linked targets
 - man page, completions (bash, zsh, fish)
 - seccomp robustness benchmark

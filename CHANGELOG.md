@@ -10,8 +10,12 @@
 - `--profile=auto` selects the enforced profile from the target's
   `PT_INTERP` segment; static enforcement of a dynamic target stops
   before launch with a hint to use `--dynamic`.
-- 70 new scenarios (88 total), unit tests for util/audit/emitter, and
-  TLA+ models in `tests/formal/`; sanitizer/analyzer/coverage checks in CI.
+- `--audit-anchor=<cmd>` external trust anchor: after each synced audit
+  record the parent delivers the committed chain tip to an operator
+  command (fd-pinned and validated executable; failure exits 1).
+- 80 new scenarios (98 total), unit tests for util/audit/emitter/sandbox,
+  and TLA+ models in `tests/formal/`; sanitizer/analyzer checks in CI plus
+  a gated coverage job (`scripts/run_coverage.sh`, 70% per-file minimum).
 
 ### Updated
 - `prlimit64` argument check covers the full 64-bit value.
@@ -19,9 +23,17 @@
   tarball is named from it and ships a stripped static-PIE binary.
 - Child fd scrub scans `/proc/self/fd`; capability drop also clears
   supplementary groups and the bounding set, with locked securebits.
+- Parent-death protection: `PR_SET_PDEATHSIG` is re-armed after the
+  credential drop (the kernel clears it on `setuid`) and rechecked through
+  a pidfd plus a pipe-HUP detector, and a minimal guard still kills
+  `prctl(PR_SET_PDEATHSIG)` attempts when no whitelist is enforced (the
+  x32 syscall bit is masked).
 - Audit records report the active filter (`whitelist-v1`/`dynamic-v1`/
-  `none`) with its rule counts and applied limits. Writers are serialized
-  with `flock`; an enabled audit write failure exits 1.
+  `guard-v1`) with its rule counts and applied limits. Writers are
+  serialized with `flock`; an enabled audit write failure exits 1.
+- The dist tarball is the musl static-PIE build; the release workflow
+  checks the tag against `VERSION`, runs the suite, and asserts the
+  artifact before publishing.
 - Both dynamic `mmap` alternatives require `MAP_SHARED` clear.
 - Release workflow runs smoke + standalone tests before packaging.
 

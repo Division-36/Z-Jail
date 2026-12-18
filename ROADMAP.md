@@ -1,17 +1,19 @@
 # Roadmap
 
-## v1.1.0 (current)
+## v1.2.0 (current)
 - Seven ordered isolation layers
 - BLAKE2b-256 content fingerprinting
 - Audit JSON output (`z-jail.audit/v1`) with `append_only` tracking and `fdatasync` durability
 - seccomp-BPF jump offset validation (fail closed on overflow)
 - `--no-audit` flag to disable audit file creation
-- `STATIC=1` build option for self-contained binary
-- 88 test scenarios (indexed 0-87) + 23 seccomp unit checks (+ ASan/UBSan, analyzer, coverage, TLC models in tests/formal)
+- Parent-death protection re-armed after the credential drop, rechecked via pidfd + pipe HUP, and guarded against guest disarming
+- `--audit-anchor=<cmd>` external trust anchor for the audit chain tip
+- `STATIC=1` glibc static-PIE default; `STATIC=musl` small dist build
+- 98 test scenarios (indexed 0-97) + 23 seccomp unit checks (+ ASan/UBSan, analyzer, coverage gate, TLC models in tests/formal)
 - `--dynamic` profile for dynamically linked targets
 - man page, shell completions (bash, zsh, fish)
 - seccomp robustness benchmark (`_benchmarks/seccomp_robustness/`)
-- CI: build, coverage, lint, weekly
+- CI: build, gated coverage, lint, deps, CodeQL, release
 
 ## v2 (planned)
 - seccomp policy configuration via external JSON file

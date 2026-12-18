@@ -1,4 +1,4 @@
-.TH Z_JAIL 1 "2026-12-14" "Z-Jail/1.2.0" "User Commands"
+.TH Z_JAIL 1 "2026-12-18" "Z-Jail/1.2.0" "User Commands"
 .SH NAME
 z_jail \- multi-layer sandbox for native code execution
 .SH SYNOPSIS
@@ -11,8 +11,14 @@ Z-Jail applies 7 defence-in-depth layers.
 Parent SIGINT/SIGTERM/SIGHUP are forwarded to the guest once; after a
 2 s grace (or a second signal) the guest is sent SIGKILL. The audit
 verdict is REJECT for signalled runs and the exit code remains the
-guest's. If the parent dies, PR_SET_PDEATHSIG removes the guest. An
-enabled audit record that cannot be written exits 1.
+guest's. If the parent dies, PR_SET_PDEATHSIG removes the guest: the
+child re-arms it after the credential drop (the kernel clears it on
+setuid) and rechecks parent liveness through a pidfd and a pipe whose
+write end the parent holds until exit, so a parent dying during setup
+is detected rather than missed. Without a seccomp whitelist a minimal
+guard still forbids the guest from setting PR_SET_PDEATHSIG itself. An
+enabled audit record that cannot be written, or an enabled audit
+anchor that fails, exits 1.
 .SH OPTIONS
 \fB\-\-root\fR=\fIpath\fR       sandbox root filesystem
 \fB\-\-seccomp\-enforce\fR     enable seccomp-BPF whitelist

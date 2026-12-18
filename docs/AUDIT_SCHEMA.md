@@ -17,7 +17,7 @@ Single-line JSON written to `build/audits/<name>.audit.json`.
 | executable | string | Path to the target binary |
 | verdict | string | `DETERMINISTIC`, `REJECT`, or `UNCERTAIN` |
 | exit_code | int | Child exit code (or -signal; -1 when the child status could not be obtained) |
-| sandbox.seccomp_filter | string | `"whitelist-v1"`, `"dynamic-v1"`, or `"none"` (seccomp not enforced) |
+| sandbox.seccomp_filter | string | `"whitelist-v1"`, `"dynamic-v1"`, or `"guard-v1"` (no syscall whitelist; only the minimal PDEATHSIG guard is installed) |
 | sandbox.seccomp_whitelist_size | int | Number of whitelist entries |
 | sandbox.seccomp_arg_rules_size | int | Number of arg-restricted rules |
 | sandbox.timeout_sec | int | CPU limit applied (`--timeout-sec`) |
@@ -75,8 +75,10 @@ the next record will carry. Anchors are delivered in chain order (the
 audit flock is held across write and anchor). The command must be an
 absolute path to a regular executable owned by the effective uid and not
 group/world-writable; anything else is refused before launch, as are the
-combinations with `--no-audit` and `--quiet`. A non-zero anchor exit makes
-the run exit 1 even though the local record is durable. The external
+combinations with `--no-audit` and `--quiet`. The path is resolved once
+with `O_PATH|O_NOFOLLOW` and that fd is what gets executed, so renaming a
+substitute over the path later cannot redirect it. A non-zero anchor exit
+makes the run exit 1 even though the local record is durable. The external
 store receiving the tips is operator infrastructure; comparing the local
 chain tip against the anchored sequence detects a locally recomputed
 chain.

@@ -1,13 +1,19 @@
 # seccomp-BPF whitelist
 
-24 syscalls allowed; everything else is killed (`SECCOMP_RET_KILL`):
+25 syscalls allowed; everything else is killed (`SECCOMP_RET_KILL`):
 
 ```
 read, write, openat, close, lseek, brk, mmap(arg-restricted), munmap,
-execve, exit_group, rt_sigaction, rt_sigprocmask, getrandom,
+execve, exit_group, rt_sigaction, rt_sigprocmask, rt_sigreturn, getrandom,
 clock_gettime, fstat, arch_prctl, mprotect(arg-restricted), prlimit64(arg-restricted),
 readlinkat, rseq, set_robust_list, set_tid_address, access, pread64
 ```
+
+`rt_sigreturn` is needed for a guest signal handler to return. Without a
+whitelist (no `--seccomp-enforce`), a minimal guard filter is still
+installed: it allows everything except `prctl(PR_SET_PDEATHSIG)`, so the
+guest cannot disarm its parent-death protection (the x32 syscall bit is
+masked before the comparison).
 
 The last nine (`arch_prctl` .. `pread64`) are the C-runtime startup calls that
 a modern statically-linked glibc program needs before `main`; without them

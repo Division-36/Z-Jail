@@ -30,8 +30,8 @@ module Zjail
     end
 
     def run(root, argv, dynamic: false, seccomp: false, profile_auto: false,
-            timeout_sec: nil, as_mb: nil, self_hash: nil, quiet: false,
-            no_audit: false, env: nil, chdir: nil)
+            timeout_sec: nil, as_mb: nil, self_hash: nil, audit_anchor: nil,
+            quiet: false, no_audit: false, env: nil, chdir: nil)
       cmd = [binary_path, "--root=#{root}"]
       if dynamic
         cmd << "--dynamic"
@@ -43,6 +43,7 @@ module Zjail
       cmd << "--timeout-sec=#{timeout_sec}" if timeout_sec
       cmd << "--as-mb=#{as_mb}" if as_mb
       cmd << "--self-hash=#{self_hash}" if self_hash
+      cmd << "--audit-anchor=#{audit_anchor}" if audit_anchor
       cmd << "--quiet" if quiet
       cmd << "--no-audit" if no_audit
       cmd << "--"
