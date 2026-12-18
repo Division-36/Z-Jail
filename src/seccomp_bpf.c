@@ -43,6 +43,17 @@ seccomp_rule axiom_whitelist[] = {
     {.nr = 218, .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
     {.nr = 21,  .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
     {.nr = 17,  .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
+    {.nr = 63,  .arch = AUDIT_ARCH_X86_64, .arg_count = 0}, /* uname: glibc startup on kernel 5.15 */
+    {.nr = 89,  .arch = AUDIT_ARCH_X86_64, .arg_count = 0}, /* readlink: glibc startup on 5.15 */
+    {.nr = 262, .arch = AUDIT_ARCH_X86_64, .arg_count = 0}, /* newfstatat: glibc stat on 5.15 */
+    {.nr = 16,  .arch = AUDIT_ARCH_X86_64, .arg_count = 1,
+     .arg_rules = {
+        {.nr=16, .arch=AUDIT_ARCH_X86_64, .arg_idx=1, .value=0x5401, .mask=0},
+     }},
+    {.nr = 16,  .arch = AUDIT_ARCH_X86_64, .arg_count = 1,
+     .arg_rules = {
+        {.nr=16, .arch=AUDIT_ARCH_X86_64, .arg_idx=1, .value=0x802C542Au, .mask=0},
+     }},
 };
 int axiom_whitelist_size = (int)(sizeof(axiom_whitelist)/sizeof(axiom_whitelist[0]));
 
@@ -51,6 +62,8 @@ seccomp_arg_rule axiom_arg_rules[] = {
     {.nr=9,   .arch=AUDIT_ARCH_X86_64, .arg_idx=2, .value=0x0,  .mask=0x4},
     {.nr=10,  .arch=AUDIT_ARCH_X86_64, .arg_idx=2, .value=0x0,  .mask=0x4},
     {.nr=302, .arch=AUDIT_ARCH_X86_64, .arg_idx=2, .value=0x0,  .mask=0, .hi_zero=1},
+    {.nr=16,  .arch=AUDIT_ARCH_X86_64, .arg_idx=1, .value=0x5401, .mask=0},
+    {.nr=16,  .arch=AUDIT_ARCH_X86_64, .arg_idx=1, .value=0x802C542A, .mask=0},
 };
 int axiom_arg_rules_size = (int)(sizeof(axiom_arg_rules)/sizeof(axiom_arg_rules[0]));
 
@@ -114,6 +127,7 @@ seccomp_rule axiom_whitelist_dynamic[] = {
     {.nr = 17,  .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
     {.nr = 39,  .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
     {.nr = 63,  .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
+    {.nr = 89,  .arch = AUDIT_ARCH_X86_64, .arg_count = 0}, /* readlink: glibc startup on 5.15 */
     {.nr = 79,  .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
     {.nr = 102, .arch = AUDIT_ARCH_X86_64, .arg_count = 0},
     {.nr = 104, .arch = AUDIT_ARCH_X86_64, .arg_count = 0},

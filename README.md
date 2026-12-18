@@ -22,7 +22,7 @@
 │  pivot_root       (chroot on steroids)               │
 │  NO_NEW_PRIVS     (no privilege escalation)          │
 │  Capabilities     (drop all, lock securebits)        │
-│  seccomp-BPF      (whitelist-v1: 25 syscalls)        │
+│  seccomp-BPF      (whitelist-v1: 30 entries)         │
 │  Audit            (JSON logging + BLAKE2b hashing)   │
 └──────────────────────────────────────────────────────┘
 ```
@@ -170,7 +170,7 @@ capabilities cannot be re-enabled.
 
 ### 7. seccomp-BPF (whitelist-v1)
 A whitelist filter is installed; non-whitelisted calls are terminated.
-Allow-list of 25 syscalls:
+Allow-list of 30 entries:
 
 | Syscall | Number | Notes |
 |---------|--------|-------|
@@ -188,6 +188,10 @@ Allow-list of 25 syscalls:
 | `rt_sigprocmask` | 14 | signal masking |
 | `rt_sigreturn` | 15 | handler return |
 | `getrandom` | 318 | random number source |
+| `uname` | 63 | kernel identification (glibc startup on kernel 5.15) |
+| `readlink` | 89 | glibc startup on kernel 5.15 |
+| `newfstatat` | 262 | glibc stat path on kernel 5.15 |
+| `ioctl` | 16 | arg-restricted: `TCGETS`/`TCGETS2` only (stdio terminal queries) |
 | `clock_gettime` | 228 | timing |
 | `fstat` | 5 | file metadata |
 | `arch_prctl` | 158 | TLS setup |
@@ -200,7 +204,7 @@ Allow-list of 25 syscalls:
 | `access` | 21 | — |
 | `pread64` | 17 | — |
 
-The last nine (`arch_prctl` .. `pread64`) are the C-runtime startup calls a
+The nine (`arch_prctl` .. `pread64`) are the C-runtime startup calls a
 modern statically-linked glibc program needs before `main`. The BPF filter is
 generated dynamically: for each whitelist entry a jump chain is emitted that
 either allows (if syscall matches) or falls through to KILL. Architecture is

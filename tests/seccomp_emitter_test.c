@@ -61,12 +61,12 @@ static void metrics(int dynamic, int expect_entries, int expect_len){
 
 int main(void){
 	printf("=== Seccomp Emitter Test ===\n");
-	check("static size == 25", axiom_whitelist_size == 25);
-	check("static arg rules == 4", axiom_arg_rules_size == 4);
-	metrics(0, 25, 90);
-	check("dynamic size == 42", axiom_whitelist_dynamic_size == 42);
+	check("static size == 30", axiom_whitelist_size == 30);
+	check("static arg rules == 6", axiom_arg_rules_size == 6);
+	metrics(0, 30, 109);
+	check("dynamic size == 43", axiom_whitelist_dynamic_size == 43);
 	check("dynamic arg rules == 12", axiom_dynamic_arg_rules_size == 12);
-	metrics(1, 42, 163);
+	metrics(1, 43, 166);
 	{int rc = apply_pdeath_guard();
 	 check("pdeath guard install returns 0, 9 insns", rc == 0 && g_copy != NULL && g_len == 9);
 	 if(g_copy && g_len == 9){

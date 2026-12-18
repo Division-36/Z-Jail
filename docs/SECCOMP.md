@@ -1,13 +1,19 @@
 # seccomp-BPF whitelist
 
-25 syscalls allowed; everything else is killed (`SECCOMP_RET_KILL`):
+30 entries allowed; everything else is killed (`SECCOMP_RET_KILL`):
 
 ```
 read, write, openat, close, lseek, brk, mmap(arg-restricted), munmap,
 execve, exit_group, rt_sigaction, rt_sigprocmask, rt_sigreturn, getrandom,
-clock_gettime, fstat, arch_prctl, mprotect(arg-restricted), prlimit64(arg-restricted),
-readlinkat, rseq, set_robust_list, set_tid_address, access, pread64
+uname, clock_gettime, fstat, arch_prctl, mprotect(arg-restricted), prlimit64(arg-restricted),
+readlinkat, rseq, set_robust_list, set_tid_address, access, pread64,
+readlink, newfstatat, ioctl(TCGETS/TCGETS2 only, two entries)
 ```
+
+`uname`, `readlink`, `newfstatat` and the terminal `ioctl` queries are
+needed because glibc's static startup uses them on kernel 5.15 (verified
+by the 22.04 VM matrix run; the same calls are already allowed in the
+dynamic profile).
 
 `rt_sigreturn` is needed for a guest signal handler to return. Without a
 whitelist (no `--seccomp-enforce`), a minimal guard filter is still
