@@ -1,0 +1,11 @@
+ls /                                   ec=0   bin data etc 
+id                                     ec=0   uid=65534 gid=65534 
+cat /etc/motd                          ec=0   Z-Jail real-program demo root 
+cat /proc/self/status                  ec=1   cat: can't open '/proc/self/status': No such file or directory 
+cat host-only secret                   ec=1   cat: can't open '/tmp/zj-real2/host_only_secret.txt': No such file or directory 
+cat /etc/passwd                        ec=1   cat: can't open '/etc/passwd': No such file or directory 
+touch /pwn                             ec=1   touch: /pwn: Permission denied 
+touch /data/pwn                        ec=1   touch: /data/pwn: Permission denied 
+touch /bin/pwn                         ec=1   touch: /bin/pwn: Permission denied 
+uname -a                               ec=0   Linux Hossam-Ahmed 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 GNU/Linux 
+hostname                               ec=0   Hossam-Ahmed 

@@ -1,0 +1,49 @@
+program|argv|zexit|filter|verdict|audit_exit|blocker
+true||0|dynamic-v1|DETERMINISTIC|0|
+false||1|dynamic-v1|REJECT|1|
+echo|hello|0|dynamic-v1|DETERMINISTIC|0|
+pwd||0|dynamic-v1|DETERMINISTIC|0|
+printf|fmt:x|0|dynamic-v1|DETERMINISTIC|0|
+seq|1 5|0|dynamic-v1|DETERMINISTIC|0|
+expr|2 + 3|0|dynamic-v1|DETERMINISTIC|0|
+test|-f /data/numbers.txt|0|dynamic-v1|DETERMINISTIC|0|
+factor|84|0|dynamic-v1|DETERMINISTIC|0|
+base64|/data/text.txt|1|dynamic-v1|REJECT|-31|fadvise64
+md5sum|/data/text.txt|1|dynamic-v1|REJECT|-31|fadvise64
+sha1sum|/data/text.txt|1|dynamic-v1|REJECT|-31|fadvise64
+cksum|/data/text.txt|1|dynamic-v1|REJECT|-31|fadvise64
+od|-An -c /data/text.txt|0|dynamic-v1|DETERMINISTIC|0|
+tac|/data/text.txt|0|dynamic-v1|DETERMINISTIC|0|
+nl|/data/text.txt|1|dynamic-v1|REJECT|-31|fadvise64
+cut|-c2 /data/text.txt|1|dynamic-v1|REJECT|-31|fadvise64
+tr|a-z A-Z|1|dynamic-v1|REJECT|-31|fadvise64
+head|-2 /data/numbers.txt|0|dynamic-v1|DETERMINISTIC|0|
+tail|-2 /data/numbers.txt|0|dynamic-v1|DETERMINISTIC|0|
+dirname|/a/b/c|0|dynamic-v1|DETERMINISTIC|0|
+basename|/a/b/c|0|dynamic-v1|DETERMINISTIC|0|
+realpath|/data/text.txt|1|dynamic-v1|REJECT|-31|readlink
+readlink|/data/text.txt|1|dynamic-v1|REJECT|-31|readlink
+env||0|dynamic-v1|DETERMINISTIC|0|
+printenv|HOME|0|dynamic-v1|DETERMINISTIC|0|
+whoami||1|dynamic-v1|REJECT|-31|socket
+groups||1|dynamic-v1|REJECT|-31|socket
+hostname||0|dynamic-v1|DETERMINISTIC|0|
+nproc||1|dynamic-v1|REJECT|-31|sched_getscheduler
+tty||1|dynamic-v1|REJECT|1|
+mkdir|/newdir|1|dynamic-v1|REJECT|-31|statfs
+touch|/newfile|1|dynamic-v1|REJECT|-31|utimensat
+ln|-s /data/text.txt /link|1|dynamic-v1|REJECT|-31|symlinkat
+chmod|600 /data/text.txt|1|dynamic-v1|REJECT|-31|umask
+stat|/data/text.txt|1|dynamic-v1|REJECT|-31|statfs
+find|/ -maxdepth 1|1|dynamic-v1|REJECT|-31|statfs
+tee|/newfile|1|dynamic-v1|REJECT|-31|fadvise64
+comm|/data/text.txt /data/text.txt|1|dynamic-v1|REJECT|-31|fadvise64
+paste|/data/text.txt /data/text.txt|1|dynamic-v1|REJECT|-31|fadvise64
+split|-l 1 /data/text.txt /sp_|1|dynamic-v1|REJECT|-31|dup2
+shuf|/data/text.txt|1|dynamic-v1|REJECT|-31|dup3
+fold|-w 3 /data/text.txt|1|dynamic-v1|REJECT|-31|fadvise64
+sort|/data/numbers.txt|1|dynamic-v1|REJECT|-31|sched_getscheduler
+uniq|/data/numbers.txt|1|dynamic-v1|REJECT|-31|dup3
+wc|-l /data/numbers.txt|1|dynamic-v1|REJECT|-31|fadvise64
+grep|beta /data/text.txt|1|dynamic-v1|REJECT|-31|mincore
+sed|-n 1p /data/text.txt|1|dynamic-v1|REJECT|-31|statfs

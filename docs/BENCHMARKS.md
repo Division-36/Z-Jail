@@ -2,6 +2,10 @@
 
 Reports stored in `_benchmarks/reports/`.
 
+A real-program isolation run (ordinary programs, escape attempts and
+host-load caveats; mixed workloads, not the uniform methodology below) is in
+[`_benchmarks/reports/real_programs_20261218/REPORT.md`](../_benchmarks/reports/real_programs_20261218/REPORT.md).
+
 ## Metrics
 - **Latency**: wall-clock time for one sandbox invocation (fork -> full
   isolation setup -> `execve` -> child exit -> reap), measured with a
