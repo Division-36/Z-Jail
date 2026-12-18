@@ -19,7 +19,11 @@ typedef struct {
     unsigned long long as_limit;
     char       *anchor_cmd;         /* optional external anchor command path */
     int         parent_pidfd;       /* pidfd of the parent, opened pre-clone (-1 if unavailable) */
+    int         parent_pipe_rd;     /* read end of the parent-liveness pipe (-1 if unavailable) */
 } sandbox_config;
 
 int child_run(void *arg);
 int hash_run(void *arg); /* pre-5.6 fingerprint fallback entry (see z_jail.c) */
+/* 1 when the parent is dead or already inside its exit path, 0 when it is
+   alive and cannot have consumed PDEATHSIG yet, -1 on poll error. */
+int parent_gone_poll(int pidfd, int pipe_rd);

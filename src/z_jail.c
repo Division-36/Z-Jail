@@ -49,33 +49,61 @@ static int parse_bounded(const char *s,unsigned long long lo,unsigned long long 
     *out=v; return 0;
 }
 
+#ifndef SYS_execveat
+#define SYS_execveat 322   /* x86_64 */
+#endif
+#ifndef AT_EMPTY_PATH
+#define AT_EMPTY_PATH 0x1000
+#endif
+
 /* The anchor command runs from the privileged parent after each synced
    audit record, receiving the chain tip (digest of the record just
-   written) as argv[1]. It must be an absolute path to a regular,
-   executable file owned by the effective uid and not group/world
-   writable, so a less-privileged principal cannot substitute the
-   program a root parent will exec. Validated before launch. */
-static int validate_anchor_cmd(const char *cmd){
+   written) as argv[1]. It must be an absolute path to a regular file
+   owned by the effective uid and not group/world writable. The path is
+   resolved ONCE here, with O_PATH|O_NOFOLLOW, and the resulting fd is
+   what gets executed later (execveat AT_EMPTY_PATH): validating a path
+   and exec'ing it after the guest lifetime would be a check-then-exec
+   race a less-privileged principal could win by renaming a substitute
+   over the validated path. The fd pins the inode, so the executed file
+   is exactly the validated one. */
+static int open_anchor(const char *cmd){
     struct stat st;
+    int fd;
     if(!cmd||cmd[0]!='/')return -1;
-    if(stat(cmd,&st)<0||!S_ISREG(st.st_mode))return -1;
-    if(st.st_uid!=geteuid())return -1;
-    if(st.st_mode&0022)return -1;
-    if(access(cmd,X_OK)<0)return -1;
-    return 0;
+    fd=open(cmd,O_PATH|O_NOFOLLOW|O_CLOEXEC);
+    if(fd<0)return -1;
+    if(fstat(fd,&st)<0||!S_ISREG(st.st_mode)||st.st_uid!=geteuid()||(st.st_mode&0022)){
+        close(fd); return -1;
+    }
+    return fd;
 }
 
-/* Run the anchor command (no shell) and wait for it. Returns 0 only on
-   clean exit 0. The audit fd is O_CLOEXEC, so the helper cannot inherit
-   it across execve. */
-static int run_audit_anchor(const char *cmd,const char *tip_hex,const char *path){
+/* Run the anchor (no shell) and wait for it. Returns 0 only on clean
+   exit 0. The audit fd is O_CLOEXEC, so the helper cannot inherit it
+   across execve. */
+static int run_audit_anchor(int anchor_fd,const char *cmd,const char *tip_hex,const char *path){
     pid_t pid=fork(); int st;
     if(pid<0)return -1;
     if(pid==0){
         char *cargv[4];
+        char procpath[64];
         signal(SIGXFSZ,SIG_DFL);
         cargv[0]=(char*)cmd; cargv[1]=(char*)tip_hex; cargv[2]=(char*)path; cargv[3]=NULL;
-        execve(cmd,cargv,environ);
+        /* execveat on the pinned fd handles ELF directly; the kernel
+           cannot exec a #! script through AT_EMPTY_PATH (binfmt_script
+           needs a pathname), so fall back to the magic link, which
+           still resolves through OUR fd -- same inode, no path race. */
+        syscall(SYS_execveat, anchor_fd, "", cargv, environ, AT_EMPTY_PATH);
+        if(errno==ENOENT||errno==EINVAL){
+            /* The #! interpreter must still read the fd after exec, so
+               duplicate it without CLOEXEC just for this path. */
+            int efd=fcntl(anchor_fd,F_DUPFD,3);
+            if(efd>=0){
+                snprintf(procpath,sizeof(procpath),"/proc/self/fd/%d",efd);
+                execve(procpath,cargv,environ);
+                close(efd);
+            }
+        }
         _exit(127);
     }
     while(waitpid(pid,&st,0)<0){ if(errno!=EINTR)return -1; }
@@ -85,7 +113,7 @@ static int run_audit_anchor(const char *cmd,const char *tip_hex,const char *path
 static int parse_args(int argc,char**argv,sandbox_config*cfg,char**self_hash_hex,int *quiet,int *no_audit)
 {
     int i,cmd_start=-1; *self_hash_hex=NULL; *quiet=0; *no_audit=0;
-    cfg->root_path=NULL;cfg->seccomp_enforce=0;cfg->seccomp_dynamic=0;cfg->seccomp_auto=0;cfg->timeout_sec=30;cfg->as_limit=256ULL*1024*1024;cfg->sigchld_ign=0;cfg->parent_host_pid=0;cfg->anchor_cmd=NULL;cfg->parent_pidfd=-1;
+    cfg->root_path=NULL;cfg->seccomp_enforce=0;cfg->seccomp_dynamic=0;cfg->seccomp_auto=0;cfg->timeout_sec=30;cfg->as_limit=256ULL*1024*1024;cfg->sigchld_ign=0;cfg->parent_host_pid=0;cfg->anchor_cmd=NULL;cfg->parent_pidfd=-1;cfg->parent_pipe_rd=-1;
     for(i=1;i<argc;i++){
         if(strcmp(argv[i],"--")==0){cmd_start=i+1;break;}
         if(strncmp(argv[i],"--root=",7)==0){
@@ -310,7 +338,7 @@ static int target_is_dynamic(sandbox_config *cfg){
 
 int main(int argc,char**argv){
     sandbox_config cfg;char*self_hash_hex=NULL;axiom_audit*audit=NULL;
-    int pipe_fds[2];pid_t child_pid;int status;long long start_ns,end_ns;
+    int pipe_fds[2];int pdeath_pipe[2]={-1,-1};int anchor_fd=-1;pid_t child_pid;int status;long long start_ns,end_ns;
     void*child_stack;axiom_verdict verdict;char audit_json[32768];
     uint8_t file_hash[32];char file_hash_hex[65];char audit_path[4096];
     char exec_json[8192];char root_json[8192];int audit_len=-1;int audit_failed=0;int status_valid=0;
@@ -320,7 +348,8 @@ int main(int argc,char**argv){
     if(cfg.anchor_cmd){
         if(no_audit){fprintf(stderr,"z_jail: --audit-anchor requires auditing (remove --no-audit)\n");return 1;}
         if(quiet){fprintf(stderr,"z_jail: --audit-anchor conflicts with --quiet (no record would be written or anchored)\n");return 1;}
-        if(validate_anchor_cmd(cfg.anchor_cmd)<0){fprintf(stderr,"z_jail: --audit-anchor: need an absolute path to a root-owned, non-group/world-writable executable\n");return 1;}
+        anchor_fd=open_anchor(cfg.anchor_cmd);
+        if(anchor_fd<0){fprintf(stderr,"z_jail: --audit-anchor: need an absolute path to a root-owned, non-group/world-writable regular executable (symlinks refused)\n");return 1;}
     }
     if(json_escape(cfg.exec_path,exec_json,sizeof(exec_json))<0
        ||json_escape(cfg.root_path,root_json,sizeof(root_json))<0){
@@ -385,6 +414,12 @@ int main(int argc,char**argv){
        generated pre-clone: getpid() inside the child would be 1). */
     if(make_pivot_name(cfg.pivot_old_name,sizeof(cfg.pivot_old_name))<0){fprintf(stderr,"z_jail: getrandom failed\n");return 1;}
     if(pipe2(pipe_fds,O_CLOEXEC)<0){perror("pipe2");return 1;}
+    /* Parent-liveness pipe for the child's post-re-arm recheck: the parent
+       keeps the write end until exit (exit_files publishes POLLHUP before
+       the kernel consumes pdeath_signal); the child keeps only the read
+       end. */
+    if(pipe2(pdeath_pipe,O_CLOEXEC)<0){perror("pipe2");return 1;}
+    cfg.parent_pipe_rd=pdeath_pipe[0];
     cfg.report_fd=pipe_fds[1];
     /* Open a pidfd on ourselves for the child to poll after it re-arms
        PDEATHSIG following the credential drop (see child_run). The
@@ -411,8 +446,9 @@ int main(int argc,char**argv){
     start_ns=axiom_epoch_ns();
     child_pid=clone(child_run,(char*)child_stack+CHILD_STACK_SIZE,
         CLONE_NEWNS|CLONE_NEWPID|CLONE_NEWNET|CLONE_NEWIPC|CLONE_NEWUTS|SIGCHLD,&cfg);
-    if(child_pid<0){fprintf(stderr,"z_jail: namespace creation (clone) failed: %s (try running as root, or your kernel may lack CONFIG_*_NS)\n",strerror(errno));close(pipe_fds[0]);close(pipe_fds[1]);if(cfg.parent_pidfd>=0)close(cfg.parent_pidfd);free(child_stack);return 125;}
+    if(child_pid<0){fprintf(stderr,"z_jail: namespace creation (clone) failed: %s (try running as root, or your kernel may lack CONFIG_*_NS)\n",strerror(errno));close(pipe_fds[0]);close(pipe_fds[1]);if(cfg.parent_pidfd>=0)close(cfg.parent_pidfd);close(pdeath_pipe[0]);close(pdeath_pipe[1]);free(child_stack);return 125;}
     if(cfg.parent_pidfd>=0){close(cfg.parent_pidfd);cfg.parent_pidfd=-1;}
+    close(pdeath_pipe[0]);pdeath_pipe[0]=-1; /* parent's copy; the write end stays open until exit */
     /* Handlers and the SIGXFSZ ignore live only in the parent, installed
        post-clone; restoring the invoker mask delivers any pre-clone
        pending signal to them. The child never executes this code. */
@@ -461,7 +497,7 @@ int main(int argc,char**argv){
     }
     const char*prev_hash=audit?audit->prev_hash_hex:
         "0000000000000000000000000000000000000000000000000000000000000000";
-    {const char *filter_name=!cfg.seccomp_enforce?"none":(cfg.seccomp_dynamic?"dynamic-v1":"whitelist-v1");
+    {const char *filter_name=!cfg.seccomp_enforce?"guard-v1":(cfg.seccomp_dynamic?"dynamic-v1":"whitelist-v1");
      int wl_size=!cfg.seccomp_enforce?0:(cfg.seccomp_dynamic?axiom_whitelist_dynamic_size:axiom_whitelist_size);
      int arg_size=!cfg.seccomp_enforce?0:(cfg.seccomp_dynamic?axiom_dynamic_arg_rules_size:axiom_arg_rules_size);
     audit_len=snprintf(audit_json,sizeof(audit_json),
@@ -486,7 +522,7 @@ int main(int argc,char**argv){
            still holding the audit flock, so anchored tips are observed
            in chain order. A failed anchor is an operator-visible
            failure (exit 1) even though the local record is durable. */
-        else if(cfg.anchor_cmd&&run_audit_anchor(cfg.anchor_cmd,audit->prev_hash_hex,audit_path)<0){axiom_log(LOG_ERROR,"parent: audit anchor failed\n");audit_failed=1;}
+        else if(cfg.anchor_cmd&&run_audit_anchor(anchor_fd,cfg.anchor_cmd,audit->prev_hash_hex,audit_path)<0){axiom_log(LOG_ERROR,"parent: audit anchor failed\n");audit_failed=1;}
     }
     axiom_audit_close(audit);
     /* An enabled-but-unwritten audit record is an operator-visible

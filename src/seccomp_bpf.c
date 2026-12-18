@@ -312,13 +312,17 @@ int apply_whitelist(void)
 /* Minimal guard used when seccomp is not enforced: allow everything
    except prctl(PR_SET_PDEATHSIG, ...), so a guest cannot disarm the
    parent-death protection armed by the child before exec. Kills with
-   SIGSYS on a SET_PDEATHSIG attempt. */
+   SIGSYS on a SET_PDEATHSIG attempt. The x32 ABI shares this audit arch
+   and sets bit 30 in the syscall number (x32 prctl = 0x4000009d), so the
+   number is masked before the compare; without it the guard would be
+   bypassable on kernels built with CONFIG_X86_X32_ABI. */
 int apply_pdeath_guard(void)
 {
     struct sock_filter f[] = {
         BPF_STMT(BPF_LD|BPF_W|BPF_ABS, 4),                    /* arch */
-        BPF_JUMP(BPF_JMP|BPF_JEQ, AUDIT_ARCH_X86_64, 0, 4),   /* -> KILL */
+        BPF_JUMP(BPF_JMP|BPF_JEQ, AUDIT_ARCH_X86_64, 0, 5),   /* -> KILL */
         BPF_STMT(BPF_LD|BPF_W|BPF_ABS, 0),                    /* nr */
+        BPF_STMT(BPF_ALU|BPF_AND, ~0x40000000U),              /* strip the x32 bit */
         BPF_JUMP(BPF_JMP|BPF_JEQ, 157, 0, 3),                 /* prctl? -> arg check, else ALLOW */
         BPF_STMT(BPF_LD|BPF_W|BPF_ABS, 16),                   /* arg0 (option) */
         BPF_JUMP(BPF_JMP|BPF_JEQ, 1, 0, 1),                   /* PR_SET_PDEATHSIG -> KILL, else ALLOW */

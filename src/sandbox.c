@@ -86,27 +86,37 @@ static int drop_caps(void)
     return 0;
 }
 
-static void scrub_fds(int keep, int keep2)
+static int is_kept(const int *keeps, int nk, int fd)
 {
-    /* Close every inherited fd above stderr except keep/keep2 (the report
-       pipe and, in child_run, the parent pidfd used for the
-       parent-death recheck after the credential drop; -1 = none).
+    int i;
+    for (i = 0; i < nk; i++) if (keeps[i] == fd) return 1;
+    return 0;
+}
+
+static void scrub_fds(const int *keeps_in, int nkeeps)
+{
+    /* Close every inherited fd above stderr except the listed keeps (in
+       child_run: the report pipe, the parent pidfd and the parent-liveness
+       pipe read end; negatives are ignored).
        close_range(2) first (kernel >= 5.9): ranges are closed around
-       each kept fd so a kept fd is never inside a closed range.
+       each kept fd so a kept fd is never inside a closed range (a keep
+       equal to the range start would make the range empty -> EINVAL).
        Fallbacks: /proc/self/fd scan (error-checked), then a loop bounded
        by the inherited soft RLIMIT_NOFILE (scrub runs before it is
        lowered). */
+    int keeps[8], nk = 0, i, j;
+    for (i = 0; i < nkeeps && nk < (int)(sizeof(keeps)/sizeof(keeps[0])); i++)
+        if (keeps_in[i] >= 0) keeps[nk++] = keeps_in[i];
+    for (i = 1; i < nk; i++) { int v = keeps[i]; for (j = i - 1; j >= 0 && keeps[j] > v; j--) keeps[j + 1] = keeps[j]; keeps[j + 1] = v; }
 #ifdef SYS_close_range
     {
-        unsigned int keeps[2];
         unsigned int start = 3U;
-        int ok = 1, nk = 0, i;
-        if (keep >= 3) keeps[nk++] = (unsigned int)keep;
-        if (keep2 >= 3) keeps[nk++] = (unsigned int)keep2;
-        if (nk == 2 && keeps[0] > keeps[1]) { unsigned int t = keeps[0]; keeps[0] = keeps[1]; keeps[1] = t; }
+        int ok = 1;
         for (i = 0; i < nk; i++) {
-            if (keeps[i] >= start && syscall(SYS_close_range, start, keeps[i] - 1U, 0U) < 0) { ok = 0; break; }
-            start = keeps[i] + 1U;
+            unsigned int k = (unsigned int)keeps[i];
+            if (k < start) continue;
+            if (k > start && syscall(SYS_close_range, start, k - 1U, 0U) < 0) { ok = 0; break; }
+            start = k + 1U;
         }
         if (ok && syscall(SYS_close_range, start, ~0U, 0U) < 0) ok = 0;
         if (ok) return;
@@ -121,7 +131,7 @@ static void scrub_fds(int keep, int keep2)
                 int fd;
                 if (de->d_name[0] == '.') continue;
                 fd = atoi(de->d_name);
-                if (fd > 2 && fd != keep && fd != keep2 && fd != dfd) close(fd);
+                if (fd > 2 && !is_kept(keeps, nk, fd) && fd != dfd) close(fd);
             }
             {
                 int scan_err = (errno != 0);
@@ -135,8 +145,31 @@ static void scrub_fds(int keep, int keep2)
         rlim_t lim = 1024, i;
         if (getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur > 3 && rl.rlim_cur != RLIM_INFINITY)
             lim = rl.rlim_cur;
-        for (i = 3; i < lim; i++) if ((int)i != keep && (int)i != keep2) close((int)i);
+        for (i = 3; i < lim; i++) if (!is_kept(keeps, nk, (int)i)) close((int)i);
     }
+}
+
+/* 1 when the parent is dead or already inside its exit path, 0 when it is
+   alive and cannot have consumed the re-armed PDEATHSIG yet, -1 on poll
+   error. The pidfd becomes readable only after the parent publishes its
+   exit state (exit_notify), which is AFTER it consumed each child's
+   pdeath_signal -- so the pidfd alone cannot observe that interleaving.
+   The pipe read end closes in exit_files(), which runs BEFORE
+   exit_notify/forget_original_parent: POLLHUP therefore proves the parent
+   is exiting, and its absence proves the pdeath_signal read has not
+   happened yet and will observe the re-armed value. */
+int parent_gone_poll(int pidfd, int pipe_rd)
+{
+    struct pollfd pf[2];
+    int np = 0, pi = -1, qi = -1, pr;
+    if (pidfd >= 0) { pi = np; pf[np].fd = pidfd; pf[np].events = POLLIN; pf[np].revents = 0; np++; }
+    if (pipe_rd >= 0) { qi = np; pf[np].fd = pipe_rd; pf[np].events = 0; pf[np].revents = 0; np++; }
+    if (np == 0) return 0;
+    do { pr = poll(pf, (nfds_t)np, 0); } while (pr < 0 && errno == EINTR);
+    if (pr < 0) return -1;
+    if (pi >= 0 && (pf[pi].revents & (POLLIN|POLLHUP|POLLERR))) return 1;
+    if (qi >= 0 && (pf[qi].revents & (POLLHUP|POLLERR|POLLNVAL))) return 1;
+    return 0;
 }
 
 int child_run(void *arg)
@@ -167,7 +200,7 @@ int child_run(void *arg)
     }
     /* Scrub before lowering RLIMIT_NOFILE: opendir("/proc/self/fd") needs
        a free fd slot even when the parent inherited a crowded fd table. */
-    scrub_fds(cfg->report_fd, cfg->parent_pidfd);
+    { int keeps[3]; keeps[0]=cfg->report_fd; keeps[1]=cfg->parent_pidfd; keeps[2]=cfg->parent_pipe_rd; scrub_fds(keeps,3); }
     rl.rlim_cur=16;rl.rlim_max=16;
     if(setrlimit(RLIMIT_NOFILE,&rl)<0){_exit(AXIOM_CHILD_ERR_SETUP);}
     rl.rlim_cur=cfg->as_limit;rl.rlim_max=cfg->as_limit;
@@ -184,26 +217,25 @@ int child_run(void *arg)
     if(drop_caps()<0){_exit(AXIOM_CHILD_ERR_CAP);}
     axiom_log(LOG_DEBUG,"child: capabilities dropped\n");
     /* The credential change in drop_caps clears PDEATHSIG in the kernel
-       (verified empirically: setuid disarms it), so re-arm after the drop.
-       The setuid->re-arm window is closed race-free by rechecking parent
-       liveness through the pidfd the parent opened on itself before the
-       clone: poll it AFTER re-arming. If the parent died anywhere up to
-       the poll, the pidfd reads POLLIN and we exit; if it dies after the
-       poll, the re-armed PDEATHSIG delivers SIGKILL. (Post-drop probes
-       via /proc or kill() from inside the namespace are unreliable:
-       hidepid hides the parent and numbers are namespace-translated.)
-       The poll runs before any seccomp filter is installed because the
-       whitelist profiles do not include poll; the pidfd is closed here
-       so it never crosses execve into the guest. */
+       (verified empirically: setuid disarms it), so re-arm after the drop
+       and then recheck parent liveness. The pidfd alone is not enough: the
+       exiting parent consumes each child's pdeath_signal before it
+       publishes its exit state, so a readable pidfd cannot observe that
+       interleaving. The parent-liveness pipe closes in exit_files(),
+       before that read: POLLHUP proves the parent is exiting (fail
+       closed), and its absence proves the read has not happened and will
+       see the re-armed value (see parent_gone_poll). Death after the
+       poll is delivered by the re-armed PDEATHSIG. The poll runs before
+       any seccomp filter is installed (the whitelist profiles do not
+       include poll), and both fds are closed here so they never cross
+       execve into the guest. */
     (void)prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
-    if(cfg->parent_pidfd >= 0) {
-        struct pollfd pfd;
-        int pr;
-        pfd.fd = cfg->parent_pidfd; pfd.events = POLLIN; pfd.revents = 0;
-        do { pr = poll(&pfd, 1, 0); } while (pr < 0 && errno == EINTR);
-        close(cfg->parent_pidfd); cfg->parent_pidfd = -1;
-        if (pr < 0 || (pr > 0 && (pfd.revents & (POLLIN|POLLHUP|POLLERR))))
-            _exit(AXIOM_CHILD_ERR_SETUP);
+    {
+        int gone = parent_gone_poll(cfg->parent_pidfd, cfg->parent_pipe_rd);
+        if (cfg->parent_pidfd >= 0) close(cfg->parent_pidfd);
+        if (cfg->parent_pipe_rd >= 0) close(cfg->parent_pipe_rd);
+        cfg->parent_pidfd = -1; cfg->parent_pipe_rd = -1;
+        if (gone != 0) _exit(AXIOM_CHILD_ERR_SETUP);
     }
     if(cfg->seccomp_enforce && apply_whitelist_profile(cfg->seccomp_dynamic)<0){_exit(AXIOM_CHILD_ERR_SECCOMP);}
     if(!cfg->seccomp_enforce && apply_pdeath_guard()<0){_exit(AXIOM_CHILD_ERR_SECCOMP);}
@@ -228,7 +260,7 @@ int hash_run(void *arg)
     (void)prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
     memset(frame, 0, sizeof(frame));
     frame[0] = 'U';
-    scrub_fds(cfg->report_fd, -1);
+    { int keeps[1]; keeps[0]=cfg->report_fd; scrub_fds(keeps,1); }
     if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) < 0) goto out;
     if (pivot_into(cfg->root_path, cfg->pivot_old_name) < 0) goto out;
     fd = open(cfg->exec_path, O_RDONLY|O_CLOEXEC|O_NONBLOCK);
