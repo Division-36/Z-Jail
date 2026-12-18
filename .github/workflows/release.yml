@@ -9,7 +9,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
-    - run: test "v$(cat VERSION)" = "$GITHUB_REF_NAME"
+    - run: |
+        # The tag must be v<VERSION> or a pre-release of it (v1.2.0-beta);
+        # any other version is refused before anything is built.
+        case "$GITHUB_REF_NAME" in
+          "v$(cat VERSION)"|"v$(cat VERSION)"-*) ;;
+          *) echo "tag $GITHUB_REF_NAME does not match VERSION $(cat VERSION)"; exit 1 ;;
+        esac
     - run: make check
     - run: make -C tests setup && ./tests/build/seccomp_filter_test && ./tests/build/blake2b_known > /dev/null
     - run: sudo bash tests/run_tests.sh
