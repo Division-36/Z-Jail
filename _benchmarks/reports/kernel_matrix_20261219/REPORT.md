@@ -5,7 +5,10 @@ z_jail source for every run below: `git archive HEAD` of `3781647`
 `fix(seccomp): allow the glibc startup calls the 5.15 kernel needs`).
 The export contains tracked sources only -- no prebuilt objects, binaries, or
 test payloads -- so each guest builds `z_jail` and the test payloads with its
-own compiler and C library.
+own compiler and C library. An earlier pass used a tar of the working tree
+instead; the guests reused host-built objects and test payloads, so those
+results were discarded and every configuration was re-run from the clean
+export.
 
 ## Method
 
@@ -66,7 +69,17 @@ Both are well below the classic-BPF 255 jump limit.
 
 ## Ubuntu 24.04 (kernel 6.8)
 
-Pending.
+Image: `ubuntu-24.04-server-cloudimg-amd64.img`, noble release-20261213,
+from `https://cloud-images.ubuntu.com/releases/24.04/release-20261213/`,
+sha256 `ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2`,
+607,870,464 bytes (qcow2), virtual size 3.5 GiB.
+
+Kernel: `6.8.0-155-generic` (GA kernel of the image).
+
+Result: **98 passed, 0 failed, 0 skipped** (`SUITE-EXIT=0`). The clean-export
+run (2026-12-21) built `z_jail` (gcc 13.3.0, glibc 2.39, static-pie,
+1,196,848 bytes) and every test payload inside the guest before the suite.
+No further profile changes were needed beyond the 5.15 fixes in `a71bb28`.
 
 ## Ubuntu 26.04 (kernel 7.0)
 
