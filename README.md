@@ -587,6 +587,13 @@ relative.
 
 ---
 
+## Research
+
+- Z. Salah, A. Y. Abdelkafy, M. A. Shaaban, A. A. Mohamed,
+  "Z-Jail: A Lightweight Multi-Layer Sandbox for Auditable Native Code
+  Execution on Linux", IEEE NILES 2026 (8th Novel Intelligent and Leading
+  Emerging Sciences Conference), Nile University, Giza, Egypt, October 2026.
+
 ## Roadmap
 
 ### v1.2.0 (current)
