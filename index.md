@@ -38,6 +38,13 @@ sudo install -m 644 man/z_jail.1 /usr/local/share/man/man1/
 - [Benchmarks](https://github.com/Division-36/Z-Jail/blob/main/docs/BENCHMARKS.md)
 - [Build](https://github.com/Division-36/Z-Jail/blob/main/docs/BUILD.md)
 
+## Research
+
+- Z. Salah, A. Y. Abdelkafy, M. A. Shaaban, A. A. Mohamed,
+  "Z-Jail: A Lightweight Multi-Layer Sandbox for Auditable Native Code
+  Execution on Linux", IEEE NILES 2026 (8th Novel Intelligent and Leading
+  Emerging Sciences Conference), Nile University, Giza, Egypt, October 2026.
+
 ## Releases
 
 - [v1.2.0](https://github.com/Division-36/Z-Jail/releases/tag/v1.2.0) (current) &mdash; [changelog](https://github.com/Division-36/Z-Jail/blob/main/CHANGELOG.md)
