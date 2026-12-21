@@ -12,7 +12,7 @@
 #      body is exit_group(0) (no libc), and a wait4-based measurement harness;
 #   4. run 50 timed samples (after 5 warm-ups) per sandbox using ONE uniform
 #      methodology: wall-clock latency (CLOCK_MONOTONIC) + peak RSS (ru_maxrss);
-#   5. run the project's own 18-scenario functional test suite;
+#   5. run the project's own 98-scenario functional test suite;
 #   6. collect full system/provenance info and emit a single Markdown REPORT.md
 #      plus the raw CSVs so the numbers are fully reproducible.
 #

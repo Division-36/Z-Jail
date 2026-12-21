@@ -3,12 +3,12 @@
   <h1>Z-Jail</h1>
   <p>
     Multi-layer sandbox for native code execution on Linux.<br/>
-    Seven ordered isolation layers — zero external dependencies, ~114 KiB static-PIE binary (musl dist, stripped).
+    Seven ordered isolation layers — zero external dependencies, ~111 KiB static-PIE binary (musl dist, stripped).
   </p>
   <img src="https://img.shields.io/badge/platform-Linux%205.4%2B-blue?style=flat-square"/>
   <img src="https://img.shields.io/badge/language-C99-lightgrey?style=flat-square"/>
   <img src="https://img.shields.io/badge/license-MIT-red?style=flat-square"/>
-  <img src="https://img.shields.io/badge/size-~114%20KiB-green?style=flat-square"/>
+  <img src="https://img.shields.io/badge/size-~111%20KiB-green?style=flat-square"/>
 </div>
 
 ---
@@ -66,7 +66,7 @@ Existing sandboxing solutions make trade-offs:
 |                    | **Z-Jail**  | **Firecracker** | **gVisor** | **bwrap** | **nsjail** |
 |--------------------|-------------|-----------------|------------|-----------|------------|
 | External deps      | **zero**    | libc, seccomp   | Go runtime | libc      | libc, protobuf |
-| Binary size        | **~114 KiB** (musl dist) | 20+ MiB         | 40+ MiB    | ~70 KiB   | ~1 MiB     |
+| Binary size        | **~111 KiB** (musl dist) | 20+ MiB         | 40+ MiB    | ~70 KiB   | ~1 MiB     |
 | VM isolation       | no          | yes (microVM)   | no (sandbox)| no        | no        |
 | seccomp whitelist  | **yes**     | no              | yes        | optional  | yes        |
 | Content hashing    | **yes**     | no              | no         | no        | no         |
@@ -210,10 +210,11 @@ generated dynamically: for each whitelist entry a jump chain is emitted that
 either allows (if syscall matches) or falls through to KILL. Architecture is
 checked first (`AUDIT_ARCH_X86_64`).
 
-Three argument-level rules preserve the policy's intent:
-- `mmap` constrained to `flags == MAP_PRIVATE|MAP_ANONYMOUS (0x22)` and `PROT_EXEC` clear
+Six argument-level rules preserve the policy's intent:
+- `mmap` constrained to `flags == MAP_PRIVATE|MAP_ANONYMOUS (0x22)` and `PROT_EXEC` clear (two rules)
 - `mprotect` restricted so `PROT_EXEC` is never set (enforces W^X)
 - `prlimit64` restricted to `NULL` new-limit argument, checked full 64-bit (guest can read but not raise limits)
+- `ioctl` restricted to the `TCGETS`/`TCGETS2` terminal queries (two rules)
 
 The filter is verified independently by a standalone test
 (`tests/seccomp_filter_test.c`) that fork+execves test cases against
@@ -326,7 +327,7 @@ syscall bit). See `man z_jail` (SIGNALS).
 ### Requirements
 
 - Linux kernel ≥ 5.4 (namespaces, seccomp-BPF, pivot_root)
-- GCC ≥ 11 (tested on 11.4, 13.2, 15.2)
+- GCC ≥ 11 (tested on 11, 13.3, 15.2)
 - No external libraries — just the standard C toolchain
 - For the test suite (root required): python3 and procps (`pgrep`)
 
@@ -399,7 +400,7 @@ Requires root for namespace creation. The test suite covers:
 | 12 | chroot_escape | killed | chroot syscall blocked |
 | 13 | double_chroot | killed | Double chroot blocked |
 | 14 | mount_replay | killed | Mount syscall blocked |
-| 15 | cpu_exhaust | killed | fork bomb bounded by RLIMIT_NPROC (not CPU) |
+| 15 | cpu_exhaust | ok | fork bomb bounded by RLIMIT_NPROC (not CPU) |
 | 16 | signal_parent | killed | Signal to parent blocked |
 | 17 | self_hash | ok | Binary integrity verification |
 | 18 | hello_dynamic (--dynamic) | ok | Dynamically linked binary runs under the dynamic-v1 profile (loader file mappings allowed, anonymous exec still banned) |
@@ -479,7 +480,7 @@ Requires root for namespace creation. The test suite covers:
 | 92 | anchor + --no-audit | exit 1 | Contradictory options rejected |
 | 93 | parent SIGKILL (guard mode) | guest reaped | Parent-death reaping without a whitelist |
 | 94 | x32 prctl disarm | killed | x32 syscall bit masked by the guard (44 = kernel without x32) |
-| 95 | sandbox unit tests | unit | Parent-death decision: HUP wins over a silent pidfd (9 checks) |
+| 95 | sandbox unit tests | unit | Parent-death decision: HUP wins over a silent pidfd (10 checks) |
 | 96 | anchor + --quiet | exit 1 | Contradictory options rejected |
 | 97 | symlink anchor | exit 1 | Anchor is pinned with O_NOFOLLOW; a symlink is refused |
 
@@ -497,10 +498,10 @@ methodology and raw data.
 
 | Metric | Value |
 |--------|-------|
-| Binary size | 116,776 B stripped (musl dist build); 985,400 B stripped (glibc static build) |
+| Binary size | 113,816 B stripped (musl dist build, v1.2.0 release artifact); 986,520 B stripped (glibc static build) |
 | Mean sandbox latency | **2.31 ± 0.56 ms** (95% CI [2.16, 2.47]) |
 | Peak RSS | **1.61 MiB** |
-| Lines of code (core) | 1,861 (`src` + `include`) |
+| Lines of code (core) | 1,834 non-blank (`src` + `include`) |
 
 ### Head-to-head (same host, same methodology)
 

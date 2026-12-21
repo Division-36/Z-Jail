@@ -44,10 +44,10 @@ drops capabilities, and
 does `pivot_root` on every run (the `MS_REC|MS_PRIVATE` remount from the
 bug fix also walks the mount table, adding a small amount of setup latency).
 
-Binary size (measured 2026-12-18): musl static-PIE dist build
-**116,776 B** stripped (215,776 B unstripped, text 92,166 B); glibc
-static-PIE build 985,400 B stripped. Source lines of code
-(`src` + `include`): 1,937.
+Binary size (measured 2026-12-21): musl static-PIE dist build
+**113,816 B** stripped (the v1.2.0 release artifact; a local build is
+216,920 B unstripped, text 92,166 B); glibc static-PIE build 986,520 B
+stripped. Source lines of code (`src` + `include`, non-blank): 1,834.
 
 ### Current WSL2 run (2026-12-17, commit `619b3a6`)
 

@@ -32,6 +32,7 @@ mmap     : flags == 0x22 (MAP_PRIVATE | MAP_ANONYMOUS)  AND  (prot & PROT_EXEC) 
 mprotect : (prot & PROT_EXEC) == 0        # preserves W^X; no page becomes executable
 prlimit64: new_limit == NULL (full 64-bit check: low word and high word
            both compared; a nonzero pointer with a zero low word is killed)
+ioctl    : request == TCGETS (0x5401) or TCGETS2 (0x802C542A)  # terminal queries only
 ```
 
 The `mprotect` and `prlimit64` restrictions are essential: an unrestricted
@@ -48,9 +49,9 @@ with `PROT_EXEC`.
 
 Selected with `--dynamic` (implies `--seccomp-enforce`). Same syscall surface,
 plus informational calls (`getpid`, `getuid`/`geteuid`/`getgid`/`getegid`,
-`uname`, `getcwd`, `newfstatat`, `faccessat`, `writev`, `futex`,
-`getdents64`, `close_range`, `openat2`) and `ioctl` restricted to
-`TCGETS`/`TCGETS2` (stdio `isatty()` checks). `mmap` becomes two alternatives
+`getcwd`, `faccessat`, `writev`, `futex`, `getdents64`, `close_range`,
+`openat2`) and `ioctl` restricted to `TCGETS`/`TCGETS2` (stdio `isatty()`
+checks). `mmap` becomes two alternatives
 (first match wins, arg failure falls through to the next alternative):
 
 Profile selection is the operator's choice: `--dynamic` selects this

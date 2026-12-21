@@ -6,7 +6,7 @@
     1. installs Multipass (a Hyper-V-backed Linux VM manager) if it is missing;
     2. launches a small Ubuntu LTS VM;
     3. runs the full benchmark inside it (builds z_jail, bwrap, nsjail, measures
-       latency + peak RSS, runs the 18-scenario test suite);
+       latency + peak RSS, runs the 98-scenario test suite);
     4. copies the results back to Windows next to this script;
     5. tells you exactly where REPORT.md is.
 

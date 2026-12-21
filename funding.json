@@ -15,7 +15,7 @@
     {
       "guid": "z-jail",
       "name": "Z-Jail",
-      "description": "Lightweight multi-layer Linux sandbox for untrusted native code: namespaces, pivot_root, NO_NEW_PRIVS, capability dropping, seccomp-BPF whitelist and a BLAKE2b-256 hashed audit trail. ~81 KiB, C99, zero external dependencies.",
+      "description": "Lightweight multi-layer Linux sandbox for untrusted native code: namespaces, pivot_root, NO_NEW_PRIVS, capability dropping, seccomp-BPF whitelist and a BLAKE2b-256 hashed audit trail. ~111 KiB, C99, zero external dependencies.",
       "webpageUrl": {
         "url": "https://github.com/Division-36/Z-Jail"
       },
