@@ -590,7 +590,8 @@ relative.
   no-whitelist guest from disarming it
 - `--audit-anchor=<cmd>` external trust anchor for the audit chain tip
 - `STATIC=1` glibc static-PIE default; `STATIC=musl` small dist build
-- 98 test scenarios (indexed 0-97) + 23 seccomp unit checks
+- minisign release signing (offline, manual)
+- 98 test scenarios (indexed 0-97) + 45 seccomp unit checks (22 emitter + 23 filter)
 - `--dynamic` profile (`dynamic-v1`) for dynamically linked targets
 - man page, completions (bash, zsh, fish)
 - seccomp robustness benchmark
@@ -600,7 +601,6 @@ relative.
 - Custom namespace flags per sandbox instance
 - Configurable syscall whitelist via CLI
 - Performance profiling hooks for CI integration
-- Release signing (minisign/signify)
 - Fuzz integration (oss-fuzz / libFuzzer)
 
 ---
@@ -618,7 +618,7 @@ relative.
 
 ---
 
-*Z-Jail was built on WSL2 (Kali Linux, GCC 15.2.0), targeting Linux 5.4+.*
+*Z-Jail was built on WSL2 (Kali Linux, GCC 15.3.0), targeting Linux 5.4+.*
 *Maintained by [Division-36](https://github.com/Division-36). Report issues at the [issue tracker](https://github.com/Division-36/Z-Jail/issues).*
 
 --- 

@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- GCC 11+ (tested on 11.4, 13.2, 15.2)
+- GCC 11+ (tested on 11, 13.3, 15.2)
 - Linux kernel >= 5.4 (namespaces, seccomp-BPF, pivot_root)
 - No external libraries — just the standard C toolchain
 
@@ -12,7 +12,7 @@
 make              # build z_jail (static-PIE by default; dist ships it stripped)
 make clean        # remove build artifacts
 make check        # smoke test (runs --version)
-make test         # run full test suite (94 scenarios, needs root)
+make test         # run full test suite (98 scenarios, needs root)
 make install      # install to $DESTDIR/usr/local/bin + man page
 make uninstall    # remove installed files
 make dist         # create release tarball in _dist/
@@ -35,7 +35,7 @@ make CFLAGS="-O3 -march=native"  # custom flags
 
 ```sh
 make -C tests setup          # build test payloads and root filesystems
-sudo bash tests/run_tests.sh  # 94 scenarios (needs root for namespaces)
+sudo bash tests/run_tests.sh  # 98 scenarios (needs root for namespaces)
 ```
 
 Or simply:

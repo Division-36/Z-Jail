@@ -31,5 +31,5 @@ install -Dm644 LICENSE %{buildroot}%{_licensedir}/%{name}/LICENSE
 %{_mandir}/man1/z_jail.1*
 
 %changelog
-* Tue Dec 15 2026 Ziad Salah <ziad@example.com> - 1.2.0-1
+* Mon Dec 21 2026 Ziad Salah <ziad@example.com> - 1.2.0-1
 - Initial package

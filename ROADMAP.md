@@ -9,7 +9,8 @@
 - Parent-death protection re-armed after the credential drop, rechecked via pidfd + pipe HUP, and guarded against guest disarming
 - `--audit-anchor=<cmd>` external trust anchor for the audit chain tip
 - `STATIC=1` glibc static-PIE default; `STATIC=musl` small dist build
-- 98 test scenarios (indexed 0-97) + 23 seccomp unit checks (+ ASan/UBSan, analyzer, coverage gate, TLC models in tests/formal)
+- minisign release signing (offline, manual)
+- 98 test scenarios (indexed 0-97) + 45 seccomp unit checks (22 emitter + 23 filter) (+ ASan/UBSan, analyzer, coverage gate, TLC models in tests/formal)
 - `--dynamic` profile for dynamically linked targets
 - man page, shell completions (bash, zsh, fish)
 - seccomp robustness benchmark (`_benchmarks/seccomp_robustness/`)
@@ -20,7 +21,6 @@
 - Custom namespace flags per sandbox instance (`--CLONE_NEWNS`, `--no-net`, etc.)
 - Configurable syscall whitelist entries at runtime
 - Performance profiling hooks for CI latency tracking
-- Release signing (minisign)
 - Fuzz integration (oss-fuzz / libFuzzer)
 
 ## v3 (stretch)
