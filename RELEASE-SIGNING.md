@@ -8,6 +8,10 @@ v1 release artifacts are signed with [minisign](https://jedisct1.github.io/minis
 RWS5hsqUATFws1WhtaDALEj0xSp7P1QfYvdmTCVkk3SdvinUnpplKzQL
 ```
 
+The 1.2.0 key (id `B3703101…`) replaced the earlier published key
+(id `A62D7586…`) on 2026-12-21; the old key never signed a published
+artifact.
+
 ## Verification
 
 ```sh
