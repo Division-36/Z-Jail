@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] - heading for 1.2.0
+## [1.2.0] - 2026-12-21
 
 ### Added
 - `--dynamic` seccomp profile (`dynamic-v1`) for dynamically linked
