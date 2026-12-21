@@ -5,13 +5,13 @@ v1 release artifacts are signed with [minisign](https://jedisct1.github.io/minis
 ## Public Key
 
 ```
-RWTC0j7RhnUtpjGbhcm/dKRiz8k8IW4z069gZZzhhjbAokPenWYgVliH
+RWS5hsqUATFws1WhtaDALEj0xSp7P1QfYvdmTCVkk3SdvinUnpplKzQL
 ```
 
 ## Verification
 
 ```sh
-minisign -Vm z-jail-<VERSION>.tar.gz -P "RWTC0j7RhnUtpjGbhcm/dKRiz8k8IW4z069gZZzhhjbAokPenWYgVliH"
+minisign -Vm z-jail-<VERSION>.tar.gz -P "RWS5hsqUATFws1WhtaDALEj0xSp7P1QfYvdmTCVkk3SdvinUnpplKzQL"
 ```
 
 ## Signing Process
