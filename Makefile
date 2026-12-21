@@ -1,9 +1,13 @@
 CC := gcc
-CFLAGS := -O2 -g -fstack-protector-strong -D_FORTIFY_SOURCE=2
-CFLAGS += -fPIC -fno-strict-aliasing -Werror=implicit-function-declaration
-CFLAGS += -Wall -Wextra -std=gnu11 -I include
+CFLAGS ?= -O2 -g
+# The flags the build always needs are kept apart from CFLAGS, so that a
+# `make CFLAGS=...` (documented in README and docs/BUILD.md) only replaces
+# the optimization/debug flags instead of dropping the include path.
+ZJ_CFLAGS := -fstack-protector-strong -D_FORTIFY_SOURCE=2
+ZJ_CFLAGS += -fPIC -fno-strict-aliasing -Werror=implicit-function-declaration
+ZJ_CFLAGS += -Wall -Wextra -std=gnu11 -I include
 ZJAIL_VERSION := $(shell cat VERSION)
-CFLAGS += -DZJAIL_VERSION='"$(ZJAIL_VERSION)"' -DZJAIL_BUILD_ID='"Z-Jail/$(ZJAIL_VERSION)"'
+ZJ_CFLAGS += -DZJAIL_VERSION='"$(ZJAIL_VERSION)"' -DZJAIL_BUILD_ID='"Z-Jail/$(ZJAIL_VERSION)"'
 # Static-PIE by default: self-contained (no libc/loader on the target) and
 # ASLR-relocated. STATIC=musl builds the same shape with musl-gcc (the
 # small dist binary; kernel UAPI headers come from the system paths after
@@ -11,7 +15,7 @@ CFLAGS += -DZJAIL_VERSION='"$(ZJAIL_VERSION)"' -DZJAIL_BUILD_ID='"Z-Jail/$(ZJAIL
 STATIC ?= 1
 ifeq ($(STATIC),musl)
 CC = musl-gcc
-CFLAGS += -idirafter /usr/include -idirafter /usr/include/x86_64-linux-gnu
+ZJ_CFLAGS += -idirafter /usr/include -idirafter /usr/include/x86_64-linux-gnu
 LDFLAGS := -Wl,-z,now -Wl,-z,relro -static-pie
 else ifeq ($(STATIC),1)
 LDFLAGS := -Wl,-z,now -Wl,-z,relro -static-pie
@@ -24,12 +28,12 @@ SRC += src/audit.c src/sandbox.c src/z_jail.c
 OBJ := $(SRC:.c=.o)
 TARGET := z_jail
 
-.PHONY: all clean test build_id install uninstall dist check help valgrind-check pre-commit-check lint
+.PHONY: all clean test build_id install uninstall dist stage-packages check help valgrind-check pre-commit-check lint
 all: $(TARGET)
 $(TARGET): $(OBJ)
-	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+	$(CC) $(CFLAGS) $(ZJ_CFLAGS) -o $@ $^ $(LDFLAGS)
 %.o: %.c Makefile VERSION
-	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
+	$(CC) $(CFLAGS) $(ZJ_CFLAGS) -MMD -MP -c $< -o $@
 -include $(SRC:.c=.d)
 clean:
 	rm -f $(OBJ) $(SRC:.c=.d) $(TARGET)
@@ -53,9 +57,17 @@ dist: z_jail
 	cp -r man completions _dist/
 	tar czf _dist/z-jail-$(ZJAIL_VERSION).tar.gz -C _dist z_jail README.md LICENSE man completions
 
+# The Python and Ruby packages embed the sandbox binary; stage it into
+# their trees before building a wheel/gem. The copies are ignored by git.
+stage-packages: z_jail
+	mkdir -p zjail/_bin lib/zjail
+	cp z_jail zjail/_bin/z_jail
+	cp z_jail lib/zjail/z_jail
+
 pre-commit-check:
-	@echo "Checking for tab indentation..."
-	@grep -rn "        " include/ src/ --include="*.c" --include="*.h" | grep -v "Binary" || true
+	@echo "Checking for tab indentation in C sources..."
+	@if grep -rnP '\t' include/ src/ --include="*.c" --include="*.h"; then \
+	  echo "tab indentation found; this tree uses 4 spaces"; exit 1; fi
 	@echo "OK"
 
 
@@ -73,9 +85,10 @@ help:
 	@echo "  make          - build z_jail"
 	@echo "  make clean    - remove build artifacts"
 	@echo "  make check    - smoke test (--version)"
-	@echo "  make test     - run full test suite (94 scenarios)"
+	@echo "  make test     - run full test suite (98 scenarios)"
 	@echo "  make install  - install to \$$DESTDIR/usr/local"
 	@echo "  make dist     - create release tarball"
+	@echo "  make stage-packages - copy the binary into the Python/Ruby package trees"
 	@echo "  make help     - show this message"
 
 lint:

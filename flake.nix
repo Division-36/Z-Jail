@@ -25,7 +25,7 @@
               make
             '';
             installPhase = ''
-              make install DESTDIR=$out PREFIX=/usr
+              make install DESTDIR=$out PREFIX=
               install -Dm644 LICENSE $out/share/licenses/zjail/LICENSE
             '';
             meta = {

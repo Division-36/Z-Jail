@@ -1,4 +1,2 @@
-{
-  "severity": "warning",
-  "exclude": [1091, 2034]
-}
+severity=warning
+exclude=SC1091,SC2034

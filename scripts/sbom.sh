@@ -2,6 +2,8 @@
 # Generate a simple SBOM for z_jail
 set -euo pipefail
 echo "{
-  \"bomFormat\": \"Z-Jail\",
+  \"bomFormat\": \"CycloneDX\",
+  \"specVersion\": \"1.5\",
+  \"version\": 1,
   \"dependencies\": []
 }"

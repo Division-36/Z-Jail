@@ -206,7 +206,7 @@ static int audit_open_pinned(const char *path)
  * on filesystems without flag support, or without the capability, it degrades
  * gracefully so auditing still works (without the tamper resistance).
  * Returns 1 if the flag is actually set on the inode, 0 otherwise. */
-static int audit_set_append_only(int fd)
+static int audit_set_append_only(int fd, const char *path)
 {
     int flags = 0;
     if (ioctl(fd, (unsigned long)FS_IOC_GETFLAGS, &flags) != 0)
@@ -217,7 +217,7 @@ static int audit_set_append_only(int fd)
     if (ioctl(fd, (unsigned long)FS_IOC_SETFLAGS, &flags) != 0) {
         axiom_log(LOG_WARN,
             "audit: append-only (chattr +a) not applied to %s: %s\n",
-            "audit file", strerror(errno));
+            path, strerror(errno));
         return 0;
     }
     return 1;
@@ -256,7 +256,7 @@ axiom_audit *axiom_audit_open(const char *path)
     }
 
     fchmod(audit->fd, 0600);
-    audit->append_only = audit_set_append_only(audit->fd);
+    audit->append_only = audit_set_append_only(audit->fd, path);
     audit->start_time = time(NULL);
     return audit;
 }
