@@ -83,7 +83,29 @@ No further profile changes were needed beyond the 5.15 fixes in `a71bb28`.
 
 ## Ubuntu 26.04 (kernel 7.0)
 
-Pending.
+Image: `ubuntu-26.04-server-cloudimg-amd64.img`, resolute release-20261212,
+from `https://cloud-images.ubuntu.com/releases/26.04/release-20261212/`
+(the URL redirects to `/releases/resolute/`), sha256
+`3deac6366b7ab3a2f0c60e96292362ec707ea245c8a5d3cbdff02f5afaa6f1c0`,
+846,237,696 bytes (qcow2), virtual size 3.5 GiB.
+
+Kernel: `7.0.0-48-generic` (GA kernel of the image).
+
+Result: **98 passed, 0 failed, 0 skipped** (`SUITE-EXIT=0`). The clean-export
+run (2026-12-21) built `z_jail` (gcc 15.2.0, glibc 2.43, static-pie,
+1,254,144 bytes) and every test payload inside the guest before the suite.
+No profile changes were needed for 7.0 beyond the 5.15 fixes in `a71bb28`.
+
+## Summary
+
+| Release | Kernel | Toolchain in guest | z_jail size | Result |
+|---|---|---|---|---|
+| 22.04 | 5.15.0-208-generic | gcc 11, glibc 2.35 | 1,274,312 B | 98/98 |
+| 24.04 | 6.8.0-155-generic | gcc 13.3.0, glibc 2.39 | 1,196,848 B | 98/98 |
+| 26.04 | 7.0.0-48-generic | gcc 15.2.0, glibc 2.43 | 1,254,144 B | 98/98 |
+
+Every run built `z_jail` and all test payloads inside its guest from the same
+clean source export.
 
 ## Limits
 
