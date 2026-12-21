@@ -341,6 +341,15 @@ make dist         # create release tarball
 make check        # smoke test (asserts --version matches VERSION)
 ```
 
+The release tarball ships the prebuilt binary, man page and completions, so
+no toolchain is needed:
+
+```sh
+tar xzf z-jail-1.2.0.tar.gz
+sudo install -m 755 z_jail /usr/local/bin/
+sudo install -m 644 man/z_jail.1 /usr/local/share/man/man1/
+```
+
 The binary is built as a Position Independent Executable with `-fstack-protector-strong`, `-D_FORTIFY_SOURCE=2`, full RELRO, and `-z now`.
 
 ### Compile-time Options
