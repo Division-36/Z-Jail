@@ -356,6 +356,16 @@ The Ruby gem is on RubyGems (Linux x86_64):
 gem install zjail
 ```
 
+The container image is on GitHub Container Registry (Linux x86_64):
+
+```sh
+docker run --rm ghcr.io/division-36/z-jail:1.2.0 --version
+```
+
+The sandbox itself needs `mount` and `pivot_root` privileges, so run it on the
+host (or a VM with the right capabilities), not inside an unprivileged
+container.
+
 The binary is built as a Position Independent Executable with `-fstack-protector-strong`, `-D_FORTIFY_SOURCE=2`, full RELRO, and `-z now`.
 
 ### Compile-time Options
