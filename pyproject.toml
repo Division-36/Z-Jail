@@ -12,6 +12,12 @@ license = { text = "MIT" }
 authors = [{ name = "Ziad Salah" }]
 keywords = ["sandbox", "seccomp", "namespaces", "security"]
 
+[project.urls]
+Homepage = "https://division-36.github.io/Z-Jail/"
+Source = "https://github.com/Division-36/Z-Jail"
+Changelog = "https://github.com/Division-36/Z-Jail/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Division-36/Z-Jail/issues"
+
 [project.scripts]
 zjail = "zjail.cli:main"
 
