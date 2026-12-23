@@ -27,6 +27,12 @@ sudo install -m 755 z_jail /usr/local/bin/
 sudo install -m 644 man/z_jail.1 /usr/local/share/man/man1/
 ```
 
+Container image:
+
+```sh
+docker run --rm ghcr.io/division-36/z-jail:1.2.0 --version
+```
+
 ## Documentation
 
 - [README](https://github.com/Division-36/Z-Jail#readme)
