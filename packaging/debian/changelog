@@ -1,0 +1,5 @@
+zjail (1.2.0-1) unstable; urgency=medium
+
+  * Initial package: static-PIE musl binary, man page, shell completions.
+
+ -- Ziad Salah <zs.01117875692@gmail.com>  Wed, 23 Dec 2026 12:00:00 +0200

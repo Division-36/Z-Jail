@@ -1,0 +1,13 @@
+Source: zjail
+Section: utils
+Priority: optional
+Maintainer: Ziad Salah <zs.01117875692@gmail.com>
+Homepage: https://division-36.github.io/Z-Jail/
+Package: zjail
+Architecture: amd64
+Version: 1.2.0-1
+Description: Multi-layer sandbox for native code execution on Linux
+ Z-Jail runs untrusted native binaries behind seven ordered isolation
+ layers (rlimits, namespaces, pivot_root, NO_NEW_PRIVS, capability drop,
+ seccomp-BPF whitelist, hashed audit trail). The binary is static-PIE
+ (musl), so the package has no runtime dependencies.

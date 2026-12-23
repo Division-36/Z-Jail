@@ -1,0 +1,34 @@
+# Maintainer: Ziad Salah <zs.01117875692@gmail.com>
+pkgname=zjail
+pkgver=1.2.0
+pkgrel=0
+pkgdesc="Multi-layer sandbox for native code execution on Linux"
+url="https://github.com/Division-36/Z-Jail"
+arch="x86_64"
+license="MIT"
+makedepends="gcc make musl-dev"
+source="$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz"
+builddir="$srcdir/Z-Jail-$pkgver"
+sha512sums="bb83402b2df20b68baa8f38ca0af660fdb26f30a76638c97e675340cc0866c12db96f330677cd8f1f2d51a392d966620cf687118772de7b4a25d44bfc3643af2  zjail-1.2.0.tar.gz"
+
+build() {
+	cd "$builddir"
+	# Alpine is musl-native; a regular PIE is the distro-idiomatic shape.
+	make STATIC=0
+}
+
+check() {
+	cd "$builddir"
+	make -C tests setup
+	./tests/build/seccomp_filter_test
+	./tests/build/blake2b_known > /dev/null
+}
+
+package() {
+	cd "$builddir"
+	make install DESTDIR="$pkgdir" PREFIX=/usr
+	install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+	install -Dm644 completions/z_jail.bash "$pkgdir/usr/share/bash-completion/completions/z_jail"
+	install -Dm644 completions/z_jail.zsh "$pkgdir/usr/share/zsh/site-functions/_z_jail"
+	install -Dm644 completions/z_jail.fish "$pkgdir/usr/share/fish/vendor_completions.d/z_jail.fish"
+}
