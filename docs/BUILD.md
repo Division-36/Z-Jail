@@ -43,3 +43,21 @@ Or simply:
 ```sh
 make test   # does both setup and run_tests.sh
 ```
+
+## Packages
+
+Prebuilt channels (Linux x86_64): RubyGems (`gem install zjail`),
+GitHub Container Registry (`ghcr.io/division-36/z-jail`), the Homebrew tap
+(`brew tap division-36/tap && brew install zjail`) and the Nix flake
+(`nix run github:Division-36/Z-Jail`).
+
+In-tree builders:
+
+```sh
+make packages                 # Python wheel + Ruby gem (musl binary staged in)
+packaging/debian/make_deb.sh   # Debian/Ubuntu .deb
+make dist                     # release tarball (binary, man page, completions)
+```
+
+The Python wheel uploads with `twine`, the gem with `gem push`; the .deb has
+no apt repository yet.

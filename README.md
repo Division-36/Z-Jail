@@ -341,6 +341,8 @@ make dist         # create release tarball
 make check        # smoke test (asserts --version matches VERSION)
 ```
 
+### Prebuilt packages
+
 The release tarball ships the prebuilt binary, man page and completions, so
 no toolchain is needed:
 
@@ -350,17 +352,14 @@ sudo install -m 755 z_jail /usr/local/bin/
 sudo install -m 644 man/z_jail.1 /usr/local/share/man/man1/
 ```
 
-The Ruby gem is on RubyGems (Linux x86_64):
-
-```sh
-gem install zjail
-```
-
-The container image is on GitHub Container Registry (Linux x86_64):
-
-```sh
-docker run --rm ghcr.io/division-36/z-jail:1.2.0 --version
-```
+| Channel | Install |
+|---|---|
+| RubyGems (Linux x86_64) | `gem install zjail` |
+| Homebrew tap (Linux) | `brew tap division-36/tap && brew install zjail` |
+| Nix | `nix run github:Division-36/Z-Jail` |
+| Container (Linux x86_64) | `docker run --rm ghcr.io/division-36/z-jail:1.2.0 --version` |
+| Debian/Ubuntu | `packaging/debian/make_deb.sh` builds `zjail_1.2.0-1_amd64.deb` (no apt repository yet) |
+| PyPI | the wheel is built by `make packages`; not published yet |
 
 The sandbox itself needs `mount` and `pivot_root` privileges, so run it on the
 host (or a VM with the right capabilities), not inside an unprivileged
