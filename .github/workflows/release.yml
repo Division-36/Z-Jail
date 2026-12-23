@@ -26,7 +26,20 @@ jobs:
         test "$(./_dist/z_jail --version)" = "Z-Jail/$(cat VERSION)"
         sz=$(stat -c%s _dist/z_jail); echo "dist binary: $sz bytes"
         test "$sz" -lt 400000
+    - run: sudo apt-get install -y python3-venv
+    - run: |
+        python3 -m venv /tmp/pkgvenv
+        /tmp/pkgvenv/bin/pip install -q build setuptools wheel
+        PATH=/tmp/pkgvenv/bin:$PATH make packages
+    - run: bash packaging/debian/make_deb.sh
+    - run: |
+        cd _dist
+        sha256sum z-jail-*.tar.gz packages/* > SHA256SUMS
+        cat SHA256SUMS
     - uses: softprops/action-gh-release@v2
       with:
-        files: _dist/*.tar.gz
+        files: |
+          _dist/z-jail-*.tar.gz
+          _dist/packages/*
+          _dist/SHA256SUMS
         prerelease: ${{ contains(github.ref_name, '-') }}
