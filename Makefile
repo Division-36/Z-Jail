@@ -28,7 +28,7 @@ SRC += src/audit.c src/sandbox.c src/z_jail.c
 OBJ := $(SRC:.c=.o)
 TARGET := z_jail
 
-.PHONY: all clean test build_id install uninstall dist stage-packages check help valgrind-check pre-commit-check lint
+.PHONY: all clean test build_id install uninstall dist stage-packages packages check help valgrind-check pre-commit-check lint
 all: $(TARGET)
 $(TARGET): $(OBJ)
 	$(CC) $(CFLAGS) $(ZJ_CFLAGS) -o $@ $^ $(LDFLAGS)
@@ -64,6 +64,20 @@ stage-packages: z_jail
 	cp z_jail zjail/_bin/z_jail
 	cp z_jail lib/zjail/z_jail
 
+# Build the publishable Python wheel and Ruby gem from the musl binary.
+# Needs python3-build (+ twine for upload) and a Ruby toolchain.
+packages:
+	$(MAKE) clean
+	$(MAKE) STATIC=musl stage-packages
+	strip zjail/_bin/z_jail lib/zjail/z_jail
+	rm -rf _dist/packages && mkdir -p _dist/packages
+	python3 -m build --wheel --no-isolation --outdir _dist/packages
+	gem build zjail.gemspec
+	mv zjail-$(ZJAIL_VERSION)-*.gem _dist/packages/
+	@ls -l _dist/packages
+	@echo "publish (PyPI):     TWINE_USERNAME=__token__ TWINE_PASSWORD=<pypi-token> python3 -m twine upload _dist/packages/*.whl"
+	@echo "publish (RubyGems): GEM_HOST_API_KEY=<rubygems-key> gem push _dist/packages/*.gem"
+
 pre-commit-check:
 	@echo "Checking for tab indentation in C sources..."
 	@if grep -rnP '\t' include/ src/ --include="*.c" --include="*.h"; then \
@@ -89,6 +103,7 @@ help:
 	@echo "  make install  - install to \$$DESTDIR/usr/local"
 	@echo "  make dist     - create release tarball"
 	@echo "  make stage-packages - copy the binary into the Python/Ruby package trees"
+	@echo "  make packages - build the Python wheel and Ruby gem"
 	@echo "  make help     - show this message"
 
 lint:

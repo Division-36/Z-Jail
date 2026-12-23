@@ -364,8 +364,9 @@ Packaging sources live in the tree: a Python package (`pyproject.toml`,
 `zjail/`, platform wheel carrying the Linux x86_64 binary), a Ruby gem
 (`zjail.gemspec`, `lib/zjail.rb`), distro templates under `packaging/`
 (Arch PKGBUILD, Fedora spec, Homebrew formula), and a Nix flake
-(`flake.nix`). Publication happens at release time from the signed
-tarball; nothing here is published yet.
+(`flake.nix`). `make packages` builds the wheel and the gem with the musl
+binary staged in (`_dist/packages/`); publishing is a manual step with
+`twine` (PyPI) and `gem push` (RubyGems). Nothing is published yet.
 
 ---
 
