@@ -350,6 +350,12 @@ sudo install -m 755 z_jail /usr/local/bin/
 sudo install -m 644 man/z_jail.1 /usr/local/share/man/man1/
 ```
 
+The Ruby gem is on RubyGems (Linux x86_64):
+
+```sh
+gem install zjail
+```
+
 The binary is built as a Position Independent Executable with `-fstack-protector-strong`, `-D_FORTIFY_SOURCE=2`, full RELRO, and `-z now`.
 
 ### Compile-time Options
@@ -365,8 +371,9 @@ Packaging sources live in the tree: a Python package (`pyproject.toml`,
 (`zjail.gemspec`, `lib/zjail.rb`), distro templates under `packaging/`
 (Arch PKGBUILD, Fedora spec, Homebrew formula), and a Nix flake
 (`flake.nix`). `make packages` builds the wheel and the gem with the musl
-binary staged in (`_dist/packages/`); publishing is a manual step with
-`twine` (PyPI) and `gem push` (RubyGems). Nothing is published yet.
+binary staged in (`_dist/packages/`); the Ruby gem is published on
+RubyGems (`gem install zjail`, Linux x86_64), and the Python wheel is
+built and verified but not published yet.
 
 ---
 
