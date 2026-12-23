@@ -1,12 +1,12 @@
 class Zjail < Formula
   desc "Multi-layer sandbox for native code execution on Linux"
-  homepage "https://github.com/Division-36/Z-Jail"
+  homepage "https://division-36.github.io/Z-Jail/"
   url "https://github.com/Division-36/Z-Jail/archive/refs/tags/v1.2.0.tar.gz"
-  # Set from the signed release tarball at release time.
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  sha256 "ffe970771bb4afc95a0d9bde06e69d08012e3bc9600f1aaf457e110d8ca9314c"
   license "MIT"
 
   depends_on "make" => :build
+  depends_on :linux
 
   def install
     system "make"
