@@ -22,7 +22,7 @@
             src = ./.;
             nativeBuildInputs = [ pkgs.gcc pkgs.gnumake ];
             buildPhase = ''
-              make
+              make STATIC=0
             '';
             installPhase = ''
               make install DESTDIR=$out PREFIX=
