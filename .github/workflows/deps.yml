@@ -4,5 +4,5 @@ jobs:
   deps:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - run: grep -h '^#include' src/*.c include/*.h | LC_ALL=C sort -u > /tmp/deps.txt && diff -u scripts/include-allowlist.txt /tmp/deps.txt
