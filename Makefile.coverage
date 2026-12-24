@@ -1,5 +1,0 @@
-# Coverage build: append instrumentation after the base Makefile so its
-# CFLAGS/LDFLAGS assignments do not overwrite these flags.
-include Makefile
-CFLAGS += -O0 -g --coverage -fprofile-arcs -ftest-coverage
-LDFLAGS += --coverage
