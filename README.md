@@ -358,7 +358,19 @@ sudo install -m 644 man/z_jail.1 /usr/local/share/man/man1/
 | Homebrew tap (Linux) | `brew tap division-36/tap && brew install zjail` |
 | Nix | `nix run github:Division-36/Z-Jail` |
 | Container (Linux x86_64) | `docker run --rm ghcr.io/division-36/z-jail:1.2.0 --version` |
-| Debian/Ubuntu | `packaging/debian/make_deb.sh` builds `zjail_1.2.0-1_amd64.deb` (no apt repository yet) |
+| Debian/Ubuntu (apt) | signed repository, see below |
+
+The apt repository is signed with the maintainer's GPG key
+(`EE312DB36D291264CFA633D88425CD491504A21A`):
+
+```sh
+curl -fsSL https://division-36.github.io/Z-Jail/apt/z-jail-archive-keyring.asc \
+  | sudo tee /usr/share/keyrings/z-jail-archive-keyring.asc >/dev/null
+echo "deb [signed-by=/usr/share/keyrings/z-jail-archive-keyring.asc] https://division-36.github.io/Z-Jail/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/z-jail.list
+sudo apt update && sudo apt install zjail
+```
+| Debian/Ubuntu (apt) | signed repository, see below |
 | PyPI | the wheel is built by `make packages`; not published yet |
 
 The sandbox itself needs `mount` and `pivot_root` privileges, so run it on the

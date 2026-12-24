@@ -59,5 +59,6 @@ packaging/debian/make_deb.sh   # Debian/Ubuntu .deb
 make dist                     # release tarball (binary, man page, completions)
 ```
 
-The Python wheel uploads with `twine`, the gem with `gem push`; the .deb has
-no apt repository yet.
+The Python wheel uploads with `twine`, the gem with `gem push`. The signed
+apt repository lives under `apt/` on the Pages site and is built by
+`packaging/apt/make_repo.sh` from the .deb.
