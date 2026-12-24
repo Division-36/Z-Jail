@@ -1,4 +1,4 @@
-# Maintainer: Ziad Salah <ziad@example.com>
+# Maintainer: Ziad Salah <zs.01117875692@gmail.com>
 pkgname=zjail
 pkgver=1.2.0
 pkgrel=1
@@ -8,8 +8,7 @@ url="https://github.com/Division-36/Z-Jail"
 license=('MIT')
 makedepends=('gcc' 'make')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/Division-36/Z-Jail/archive/refs/tags/v$pkgver.tar.gz")
-# Set from the signed release tarball at submission time.
-sha256sums=('SKIP')
+sha256sums=('ffe970771bb4afc95a0d9bde06e69d08012e3bc9600f1aaf457e110d8ca9314c')
 
 build() {
     cd "$srcdir/Z-Jail-$pkgver"

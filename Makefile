@@ -88,6 +88,7 @@ pre-commit-check:
 check: z_jail
 	@echo "Running smoke check..."
 	@out=$$(./z_jail --version); if [ "$$out" != "Z-Jail/$(ZJAIL_VERSION)" ]; then echo "version mismatch: got '$$out', want 'Z-Jail/$(ZJAIL_VERSION)'"; exit 1; fi
+	@bash scripts/check_versions.sh
 	@echo "OK"
 
 test: z_jail

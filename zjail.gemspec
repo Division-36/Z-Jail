@@ -4,7 +4,7 @@ Gem::Specification.new do |spec|
   spec.name = "zjail"
   spec.version = File.read(File.expand_path("VERSION", __dir__)).strip
   spec.authors = ["Ziad Salah"]
-  spec.email = ["ziad@example.com"]
+  spec.email = ["zs.01117875692@gmail.com"]
   spec.summary = "Ruby interface for Z-Jail, a multi-layer Linux sandbox for native code"
   spec.description = "Runs native targets inside Z-Jail's seven-layer sandbox " \
                      "(namespaces, pivot_root, capability drop, seccomp-BPF) " \

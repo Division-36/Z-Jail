@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: If you use Z-Jail, cite the NILES 2026 paper.
+title: Z-Jail
+type: software
+authors:
+  - family-names: Salah
+    given-names: Ziad
+    email: zs.01117875692@gmail.com
+    affiliation: Independent Researcher, Cairo, Egypt
+license: MIT
+repository-code: https://github.com/Division-36/Z-Jail
+url: https://division-36.github.io/Z-Jail/
+version: 1.2.0
+date-released: 2026-12-21
+preferred-citation:
+  type: conference-paper
+  title: "Z-Jail: A Lightweight Multi-Layer Sandbox for Auditable Native Code Execution on Linux"
+  authors:
+    - family-names: Salah
+      given-names: Ziad
+    - family-names: Abdelkafy
+      given-names: Ahmed Y.
+    - family-names: Shaaban
+      given-names: Mohamed Ali
+    - family-names: Mohamed
+      given-names: Ashraf A.
+  collection-title: 8th Novel Intelligent and Leading Emerging Sciences Conference (NILES 2026)
+  year: 2026
