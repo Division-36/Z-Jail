@@ -30,7 +30,8 @@ hash_block() { # tool, label
     echo "$label:"
     (cd "$DIST" && find . -type f ! -name 'Release*' ! -name 'InRelease' \
         ! -name 'Release.gpg' | sed 's|^\./||' | LC_ALL=C sort | while read -r f; do
-        printf ' %s %16s %s\n' "$($tool "$f")" "$(stat -c %s "$f")" "$f"
+        local h=$($tool "$f")
+        printf ' %s %16s %s\n' "${h%% *}" "$(stat -c %s "$f")" "$f"
     done)
 }
 {
