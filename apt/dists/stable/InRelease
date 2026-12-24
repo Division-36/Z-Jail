@@ -1,0 +1,36 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Origin: Z-Jail
+Label: Z-Jail
+Suite: stable
+Codename: stable
+Architectures: amd64
+Components: main
+Description: Z-Jail apt repository (static-PIE musl binary)
+Date: Thu, 24 Dec 2026 09:41:59 UTC
+MD5Sum:
+ 174ac8fe1aa1438227d8ccd469b4a3de              778 main/binary-amd64/Packages
+ 2cf70e0fc18f57e29c998cafd80ab611              563 main/binary-amd64/Packages.gz
+SHA1:
+ ab92f88a2c4512a70e9ca921c2e4c6b2cf5217db              778 main/binary-amd64/Packages
+ 58b90648c0a996ece47caa20e3a81851c2c41dbe              563 main/binary-amd64/Packages.gz
+SHA256:
+ 5a3772b02b13bdb4b7b2ba7d58e4362b19e74dab1962b5c2218561a42d8ec966              778 main/binary-amd64/Packages
+ 2259a5d350648da6304a87a95d3866cfcade2e4f22120f0c8513902e35860e37              563 main/binary-amd64/Packages.gz
+-----BEGIN PGP SIGNATURE-----
+
+iQIzBAEBCgAdFiEE7jEts20pEmTPpjPYhCXNSRUEohoFAmss6zMACgkQhCXNSRUE
+ohrtHQ//dlBrOGGfwP4E8NcM7mR5rm0yesLuxXGQrE1i+wvDkFS5GYir44e7LhJp
+r7kUoV2s5AqSTWyxwZ6ISFnJnLS6qkQscOxk5nRszCMuOybCYENUX3CA22fggzXx
+Icvkht+f4WuIsLsE8maPP7uw/900zda9frqaqef2+Lep9qmypGsvTTFQh9dkCs2M
+36z5br6TeB4baIzwgw4cMppQ/WAf8RARo8YkoAJMABkAe5MwoZEMRsicx1WAoLeu
+bgWPDMzl3RHtMf0X/HPHAyFE49L59zRppgg6CBMnuwzXFgLcmkAarLgpwvB7W5Dn
+HzAs+OvjDbbIXJuCijokPRZhbEOK2piKyB48/NmK8vscWgBgZQeCSWDuLelJvlNY
+1OQMtyc1F4Reu+KkPo56VQAdZRfRbNUo1+QFMRdDKcI3oEbnIh1ND+yeUcgc5UrY
+vzNwyIUJ+T3wp+YDa2kwh1W3qu0S4lbgqjONxVxJP+ve4s04Ipey1VlLy7Y9429C
+TujqvXaSgJf41IMhnMjsPsiSboYzZuYJx3gnfZgwkjhD6FczaZcPR5HxNMHjRH+T
+41E87ZLtQrpfpjg46t1eiG5s3B/PCbte3nSgNbvnTdQmDPpF1QvyivEdqnrdXTzZ
+ZrUcOpLxUHGHFzRpRa9hiHwmosYyVDq3aB67E9SEHJDDFxbPiH4=
+=B3s2
+-----END PGP SIGNATURE-----
