@@ -47,7 +47,8 @@ with `PROT_EXEC`.
 
 ## Dynamic profile (`--dynamic`, filter `dynamic-v1`)
 
-Selected with `--dynamic` (implies `--seccomp-enforce`). Same syscall surface,
+Selected with `--dynamic` (implies `--seccomp-enforce`; filter `dynamic-v1`:
+43 entries, 12 arg rules, 166 instructions, max jump 163). Same syscall surface,
 plus informational calls (`getpid`, `getuid`/`geteuid`/`getgid`/`getegid`,
 `getcwd`, `faccessat`, `writev`, `futex`, `getdents64`, `close_range`,
 `openat2`) and `ioctl` restricted to `TCGETS`/`TCGETS2` (stdio `isatty()`
