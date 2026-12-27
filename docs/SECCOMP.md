@@ -78,5 +78,14 @@ The filter checks the architecture (`AUDIT_ARCH_X86_64`) first and rejects
 mismatches. For each whitelisted syscall number a comparison is emitted
 that either allows the call or falls through to the terminating action.
 
+## Generating profiles (`seccomp-profile-generator`)
+
+`tools/seccomp-profile-generator` compiles a declarative text policy
+(groups, allow/deny, per-argument rules, ENOSYS-fallback preset) into
+OCI JSON and/or a C table for the emitter above. Deny-by-default, deny
+wins, unknown names are errors. The decision logic is specified in
+`tests/formal/ProfileGenerator.tla` and the format is documented in
+`tools/README.md` (see ADR 005).
+
 See `docs/BENCHMARKS.md` for measured performance and
 `docs/AUDIT_SCHEMA.md` for the audit record format.

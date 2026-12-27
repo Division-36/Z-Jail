@@ -1,0 +1,13 @@
+# Example policy modeled on the shipped static profile's shape
+# (src/seccomp_bpf.c, whitelist-v1). Group membership grants plain
+# allows; the mmap/mprotect/prlimit64/ioctl lines carry the same
+# argument restrictions as the hand-written profile.
+arch x86_64
+default kill
+group basic-io file-system process signal time
+allow brk munmap madvise uname getrandom arch_prctl rseq set_robust_list set_tid_address
+allow mmap arg3 eq 0x22 arg2 mask 0x4 0x0
+allow mprotect arg2 mask 0x4 0x0
+allow prlimit64 arg2 eq64 0
+allow ioctl arg1 eq 0x5401
+allow ioctl arg1 eq 0x802C542A

@@ -28,7 +28,7 @@ SRC += src/audit.c src/sandbox.c src/z_jail.c
 OBJ := $(SRC:.c=.o)
 TARGET := z_jail
 
-.PHONY: all clean test build_id install uninstall dist stage-packages packages check help valgrind-check pre-commit-check lint
+.PHONY: all clean test build_id install uninstall dist stage-packages packages generator check help valgrind-check pre-commit-check lint
 all: $(TARGET)
 $(TARGET): $(OBJ)
 	$(CC) $(CFLAGS) $(ZJ_CFLAGS) -o $@ $^ $(LDFLAGS)
@@ -77,6 +77,9 @@ packages:
 	@ls -l _dist/packages
 	@echo "publish (PyPI):     TWINE_USERNAME=__token__ TWINE_PASSWORD=<pypi-token> python3 -m twine upload _dist/packages/*.whl"
 	@echo "publish (RubyGems): GEM_HOST_API_KEY=<rubygems-key> gem push _dist/packages/*.gem"
+
+generator:
+	$(MAKE) -C tools
 
 pre-commit-check:
 	@echo "Checking for tab indentation in C sources..."

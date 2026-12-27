@@ -1,0 +1,80 @@
+# seccomp-profile-generator
+
+A declarative compiler from a small text policy to a seccomp profile:
+OCI-compatible JSON and/or a C table for Z-Jail's emitter
+(`src/seccomp_bpf.c`). Deny-by-default; deny wins over allow; unknown
+names, architectures or operators are hard errors. Decision logic is
+modeled in `tests/formal/ProfileGenerator.tla` (ADR 005).
+
+## Build and test
+
+```sh
+make -C tools            # build
+make -C tools test       # end-to-end checks (test_generator.sh)
+bash tools/gen-syscall-table.sh   # regenerate syscalls_x86_64.inc
+```
+
+## Usage
+
+```
+seccomp-profile-generator <policy> [--json FILE|-] [--c FILE] [--quiet]
+```
+
+At least one output is required. `--json -` writes JSON to stdout.
+The tool prints an instruction estimate to stderr; generation fails if
+the estimate exceeds the kernel's 4096-instruction filter limit.
+
+## Policy format
+
+Line-based; `#` starts a comment. Directives:
+
+```
+arch x86_64                  # required, once (v1: x86_64 only)
+default kill                 # or: default errno <n>   (required stance)
+preset enosys                # clone3/faccessat2 -> ENOSYS(38)
+group basic-io file-system   # named groups (below)
+allow read write             # plain allows (several names)
+allow mmap arg3 eq 0x22 arg2 mask 0x4 0x0
+deny ptrace process_vm_writev
+```
+
+- `allow` takes one or more syscall names. Argument conditions may
+  follow a single name: `argN op value`, repeated. Conditions on a
+  multi-name line are an error (split the line).
+- Operators: `eq` (==), `ne` (!=), `mask <mask> <expected>`
+  ((arg & mask) == expected), `eq64` (== with the high 32 bits also
+  required to be zero). `argN` is 0..5. Values are 32-bit (C emitter
+  width); JSON carries the same values.
+- `deny` takes names only. A denied syscall is never emitted, even if
+  also allowed (deny wins; overlaps are warned about on stderr).
+- `default allow` is rejected in v1 (deny-subtract mode is phase 2).
+
+Groups (v1): `basic-io`, `file-system`, `process`, `memory`, `signal`,
+`time`, `ipc`, `network`. Group membership is a plain allow; an explicit
+arg-ruled `allow` for the same syscall adds alternatives evaluated
+before the unconditional entry (and a warning notes the shadowing).
+
+## Outputs
+
+JSON follows the OCI runtime-spec seccomp object: `defaultAction`,
+`defaultErrnoRet`, `architectures: ["SCMP_ARCH_X86_64"]`, and
+`syscalls[]`. For `SCMP_CMP_MASKED_EQ`, `value` is the mask and
+`valueTwo` the expected result — `(arg & value) == valueTwo`
+(libseccomp `datum_a`/`datum_b`; note the field order, it is a
+long-standing interop trap).
+
+The C output is a fragment to include after `<linux/audit.h>` and
+`include/seccomp_bpf.h`: `gen_profile[]`, `gen_profile_size`,
+`gen_arg_rules_size`. The emitter is allow-or-kill, so `--c` with the
+ENOSYS preset active is refused rather than silently approximated.
+
+## Limits
+
+- One architecture per policy (x86_64 in v1); names must exist in
+  `syscalls_x86_64.inc` (regenerate with `gen-syscall-table.sh`).
+- Max 6 conditions per alternative, max 8 alternatives per syscall
+  (the emitter's `arg_rules[6]` shape).
+- Tracing (strace/eBPF -> policy) is a planned front-end, not v1.
+
+See `example.policy` for a policy modeled on the shipped static
+profile, and `docs/SECCOMP.md` for the profiles themselves.
