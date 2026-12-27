@@ -29,7 +29,7 @@ the estimate exceeds the kernel's 4096-instruction filter limit.
 Line-based; `#` starts a comment. Directives:
 
 ```
-arch x86_64                  # required, once (v1: x86_64 only)
+arch x86_64                  # or aarch64; required, once, first directive
 default kill                 # or: default errno <n>   (required stance)
 preset enosys                # clone3/faccessat2 -> ENOSYS(38)
 group basic-io file-system   # named groups (below)
@@ -70,8 +70,13 @@ ENOSYS preset active is refused rather than silently approximated.
 
 ## Limits
 
-- One architecture per policy (x86_64 in v1); names must exist in
-  `syscalls_x86_64.inc` (regenerate with `gen-syscall-table.sh`).
+- One architecture per policy (x86_64 or aarch64; the `arch` directive
+  must come first). Names are canonical (x86_64 header names); known
+  renames resolve per arch (`newfstatat`/`fstatat`). A group member that
+  does not exist on the target architecture is skipped with a warning;
+  an explicitly named syscall that does not resolve is a hard error.
+  Tables live in `syscalls_<arch>.inc` (regenerate with
+  `gen-syscall-table.sh <arch>`).
 - Max 6 conditions per alternative, max 8 alternatives per syscall
   (the emitter's `arg_rules[6]` shape).
 - Tracing (strace/eBPF -> policy) is a planned front-end, not v1.

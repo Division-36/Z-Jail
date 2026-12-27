@@ -22,10 +22,14 @@
 #include <string.h>
 
 typedef struct { const char *name; int nr; } sc_entry;
-static const sc_entry sc_table[] = {
+static const sc_entry sc_table_x86_64[] = {
 #include "syscalls_x86_64.inc"
 };
-#define SC_COUNT (sizeof(sc_table) / sizeof(sc_table[0]))
+static const sc_entry sc_table_aarch64[] = {
+#include "syscalls_aarch64.inc"
+};
+#define SC_COUNT_OF(t) (sizeof(t) / sizeof((t)[0]))
+#define SC_MAX 1024
 
 #define MAX_GROUP_MEMBERS 32
 #define MAX_ALTS 8
@@ -57,9 +61,14 @@ typedef struct {
     int nalts;
 } sc_state;
 
-static sc_state g_states[SC_COUNT];
-static const sc_entry *g_by_nr[SC_COUNT];
+static sc_state g_states[SC_MAX];
+static const sc_entry *g_by_nr[SC_MAX];
+static const sc_entry *g_table;
+static size_t g_count;
+static const char *g_arch_json = "SCMP_ARCH_X86_64";
+static const char *g_arch_macro = "AUDIT_ARCH_X86_64";
 static int g_arch_set;
+static int g_directives_seen;
 static int g_default_kind = DEF_KILL;
 static int g_default_errno;
 static int g_preset_enosys;
@@ -120,12 +129,30 @@ static int fail(const char *what, const char *detail)
     return -1;
 }
 
+/* Name pairs that denote the same syscall under different per-arch
+ * header names (canonical x86_64 name first). */
+static const char *const g_aliases[][2] = {
+    { "newfstatat", "fstatat" },
+};
+
 static int lookup(const char *name)
 {
-    size_t i;
-    for (i = 0; i < SC_COUNT; i++)
-        if (strcmp(sc_table[i].name, name) == 0)
+    size_t i, a;
+    for (i = 0; i < g_count; i++)
+        if (strcmp(g_table[i].name, name) == 0)
             return (int)i;
+    for (a = 0; a < sizeof(g_aliases) / sizeof(g_aliases[0]); a++) {
+        const char *partner = NULL;
+        if (strcmp(g_aliases[a][0], name) == 0)
+            partner = g_aliases[a][1];
+        else if (strcmp(g_aliases[a][1], name) == 0)
+            partner = g_aliases[a][0];
+        if (partner == NULL)
+            continue;
+        for (i = 0; i < g_count; i++)
+            if (strcmp(g_table[i].name, partner) == 0)
+                return (int)i;
+    }
     return -1;
 }
 
@@ -160,8 +187,12 @@ static int group_allow(const char *gname)
             continue;
         for (i = 0; g->members[i] != NULL; i++) {
             int idx = lookup(g->members[i]);
-            if (idx < 0)
-                return fail("unknown syscall in group", g->members[i]);
+            if (idx < 0) {
+                fprintf(stderr, "warning: group %s: %s not present on "
+                                "this architecture; skipped\n",
+                        gname, g->members[i]);
+                continue;
+            }
             g_states[idx].plain_allow = 1;
         }
         return 0;
@@ -177,7 +208,7 @@ static int parse_conds(int idx, char **tok, int ntok)
     int i = 0;
 
     if (st->nalts >= MAX_ALTS)
-        return fail("too many alternatives for syscall", sc_table[idx].name);
+        return fail("too many alternatives for syscall", g_table[idx].name);
     alt = &st->alts[st->nalts];
     alt->nconds = 0;
     while (i < ntok) {
@@ -190,7 +221,7 @@ static int parse_conds(int idx, char **tok, int ntok)
         if (argno < 0 || argno > 5)
             return fail("arg index out of range 0..5", argtok);
         if (alt->nconds >= MAX_CONDS)
-            return fail("too many conditions", sc_table[idx].name);
+            return fail("too many conditions", g_table[idx].name);
         if (i >= ntok)
             return fail("missing operator", argtok);
         c = &alt->conds[alt->nconds];
@@ -256,15 +287,39 @@ static int parse_policy(const char *path)
         }
         if (ntok == 0)
             continue;
+        if (strcmp(tok[0], "arch") != 0)
+            g_directives_seen++;
 
         if (strcmp(tok[0], "arch") == 0) {
-            if (ntok != 2 || strcmp(tok[1], "x86_64") != 0) {
+            if (ntok != 2) {
                 fclose(fp);
-                return fail("unsupported arch (v1: x86_64)", ntok > 1 ? tok[1] : "?");
+                return fail("usage: arch <x86_64|aarch64>", "?");
+            }
+            if (g_directives_seen > 0) {
+                fclose(fp);
+                return fail("arch must be the first directive", tok[1]);
             }
             if (g_arch_set) {
                 fclose(fp);
                 return fail("duplicate arch directive", tok[1]);
+            }
+            if (strcmp(tok[1], "x86_64") == 0) {
+                g_table = sc_table_x86_64;
+                g_count = SC_COUNT_OF(sc_table_x86_64);
+                g_arch_json = "SCMP_ARCH_X86_64";
+                g_arch_macro = "AUDIT_ARCH_X86_64";
+            } else if (strcmp(tok[1], "aarch64") == 0) {
+                g_table = sc_table_aarch64;
+                g_count = SC_COUNT_OF(sc_table_aarch64);
+                g_arch_json = "SCMP_ARCH_AARCH64";
+                g_arch_macro = "AUDIT_ARCH_AARCH64";
+            } else {
+                fclose(fp);
+                return fail("unsupported arch (v1: x86_64, aarch64)", tok[1]);
+            }
+            if (g_count > SC_MAX) {
+                fclose(fp);
+                return fail("syscall table larger than supported", tok[1]);
             }
             g_arch_set = 1;
         } else if (strcmp(tok[0], "default") == 0) {
@@ -367,7 +422,7 @@ static int parse_policy(const char *path)
     fclose(fp);
     g_lineno = lineno;
     if (!g_arch_set)
-        return fail("missing arch directive", "add: arch x86_64");
+        return fail("missing arch directive", "add: arch <x86_64|aarch64>");
     return 0;
 }
 
@@ -377,7 +432,7 @@ static int effective_action(int idx)
     const sc_state *st = &g_states[idx];
     if (st->denied)
         return -1;
-    if (g_preset_enosys && is_preset_name(sc_table[idx].name))
+    if (g_preset_enosys && is_preset_name(g_table[idx].name))
         return ACT_ENOSYS;
     if (st->plain_allow || st->has_conds)
         return ACT_ALLOW;
@@ -395,7 +450,7 @@ static long estimate_insns(void)
 {
     long total = 4; /* arch check + framing + terminal ALLOW/KILL */
     size_t i;
-    for (i = 0; i < SC_COUNT; i++) {
+    for (i = 0; i < g_count; i++) {
         const sc_state *st = &g_states[i];
         int a, k;
         if (effective_action((int)i) != ACT_ALLOW)
@@ -422,15 +477,23 @@ static long estimate_insns(void)
 static void warn_overlaps(void)
 {
     size_t i;
-    for (i = 0; i < SC_COUNT; i++) {
+    for (i = 0; i < g_count; i++) {
         const sc_state *st = &g_states[i];
         if (st->denied && (st->plain_allow || st->has_conds))
             fprintf(stderr, "warning: %s is both allowed and denied; "
-                            "deny wins\n", sc_table[i].name);
+                            "deny wins\n", g_table[i].name);
         if (st->plain_allow && st->has_conds)
             fprintf(stderr, "warning: %s has both an unconditional allow "
                             "and argument rules; the rules are shadowed\n",
-                    sc_table[i].name);
+                    g_table[i].name);
+    }
+    if (g_preset_enosys) {
+        int p;
+        for (p = 0; g_enosys_preset[p] != NULL; p++)
+            if (lookup(g_enosys_preset[p]) < 0)
+                fprintf(stderr, "warning: preset syscall %s not present "
+                                "on this architecture; skipped\n",
+                        g_enosys_preset[p]);
     }
 }
 
@@ -466,16 +529,16 @@ static int emit_json(FILE *fp)
                                        : "SCMP_ACT_ERRNO");
     if (g_default_kind == DEF_ERRNO)
         fprintf(fp, ",\n  \"defaultErrnoRet\": %d", g_default_errno);
-    fprintf(fp, ",\n  \"architectures\": [\"SCMP_ARCH_X86_64\"],\n"
-                "  \"syscalls\": [\n");
+    fprintf(fp, ",\n  \"architectures\": [\"%s\"],\n"
+                "  \"syscalls\": [\n", g_arch_json);
 
     /* Plain unconditional allows, grouped, in nr order. */
     fprintf(fp, "    {\"names\": [");
-    for (i = 0; i < SC_COUNT; i++) {
-        int idx = (int)(g_by_nr[i] - sc_table);
+    for (i = 0; i < g_count; i++) {
+        int idx = (int)(g_by_nr[i] - g_table);
         const sc_state *st = &g_states[idx];
         if (effective_action(idx) == ACT_ALLOW && !st->has_conds) {
-            fprintf(fp, "%s\"%s\"", first ? "" : ", ", sc_table[idx].name);
+            fprintf(fp, "%s\"%s\"", first ? "" : ", ", g_table[idx].name);
             first = 0;
         }
     }
@@ -485,10 +548,10 @@ static int emit_json(FILE *fp)
     if (g_preset_enosys) {
         int any = 0;
         fprintf(fp, ",\n    {\"names\": [");
-        for (i = 0; i < SC_COUNT; i++) {
-            int idx = (int)(g_by_nr[i] - sc_table);
+        for (i = 0; i < g_count; i++) {
+            int idx = (int)(g_by_nr[i] - g_table);
             if (effective_action(idx) == ACT_ENOSYS) {
-                fprintf(fp, "%s\"%s\"", any ? ", " : "", sc_table[idx].name);
+                fprintf(fp, "%s\"%s\"", any ? ", " : "", g_table[idx].name);
                 any = 1;
             }
         }
@@ -496,8 +559,8 @@ static int emit_json(FILE *fp)
     }
 
     /* Argument-ruled alternatives, one entry each. */
-    for (i = 0; i < SC_COUNT; i++) {
-        int idx = (int)(g_by_nr[i] - sc_table);
+    for (i = 0; i < g_count; i++) {
+        int idx = (int)(g_by_nr[i] - g_table);
         const sc_state *st = &g_states[idx];
         int a, k;
         if (effective_action(idx) != ACT_ALLOW || !st->has_conds)
@@ -505,7 +568,7 @@ static int emit_json(FILE *fp)
         for (a = 0; a < st->nalts; a++) {
             fprintf(fp, ",\n    {\"names\": [\"%s\"], "
                         "\"action\": \"SCMP_ACT_ALLOW\", \"args\": [",
-                    sc_table[idx].name);
+                    g_table[idx].name);
             for (k = 0; k < st->alts[a].nconds; k++) {
                 fprintf(fp, "%s", k ? ", " : "");
                 json_cond(fp, &st->alts[a].conds[k]);
@@ -515,7 +578,7 @@ static int emit_json(FILE *fp)
         if (st->plain_allow)
             fprintf(fp, ",\n    {\"names\": [\"%s\"], "
                         "\"action\": \"SCMP_ACT_ALLOW\"}",
-                    sc_table[idx].name);
+                    g_table[idx].name);
     }
     fprintf(fp, "\n  ]\n}\n");
     return ferror(fp) ? -1 : 0;
@@ -533,9 +596,9 @@ static void c_cond(FILE *fp, int nr, const cond_t *c)
     }
     if (c->op == OP_EQ64)
         hi_zero = 1;
-    fprintf(fp, "{ .nr = %d, .arch = AUDIT_ARCH_X86_64, .arg_idx = %d, "
+    fprintf(fp, "{ .nr = %d, .arch = %s, .arg_idx = %d, "
                 ".value = 0x%x, .mask = 0x%x, .hi_zero = %d, .invert = %d }",
-            nr, c->arg, value, mask, hi_zero, invert);
+            nr, g_arch_macro, c->arg, value, mask, hi_zero, invert);
 }
 
 static int emit_c(FILE *fp, const char *srcname)
@@ -545,12 +608,12 @@ static int emit_c(FILE *fp, const char *srcname)
 
     /* The C emitter is allow-or-kill: ENOSYS cannot be expressed. */
     if (g_preset_enosys) {
-        for (i = 0; i < SC_COUNT; i++)
+        for (i = 0; i < g_count; i++)
             if (effective_action((int)i) == ACT_ENOSYS) {
                 fprintf(stderr, "error: preset %s would be ENOSYS but the "
                                 "C emitter only allows or kills; "
                                 "use JSON output or drop the preset\n",
-                        sc_table[i].name);
+                        g_table[i].name);
                 return -1;
             }
     }
@@ -559,18 +622,18 @@ static int emit_c(FILE *fp, const char *srcname)
                 " * include/seccomp_bpf.h to be included first. */\n",
             srcname);
     fprintf(fp, "static const seccomp_rule gen_profile[] = {\n");
-    for (i = 0; i < SC_COUNT; i++) {
-        int idx = (int)(g_by_nr[i] - sc_table);
+    for (i = 0; i < g_count; i++) {
+        int idx = (int)(g_by_nr[i] - g_table);
         const sc_state *st = &g_states[idx];
-        int nr = sc_table[idx].nr;
+        int nr = g_table[idx].nr;
         int a, k;
         if (effective_action(idx) != ACT_ALLOW)
             continue;
         if (st->has_conds) {
             for (a = 0; a < st->nalts; a++) {
-                fprintf(fp, "    { .nr = %d, .arch = AUDIT_ARCH_X86_64, "
+                fprintf(fp, "    { .nr = %d, .arch = %s, "
                             ".arg_count = %d, .arg_rules = { ",
-                        nr, st->alts[a].nconds);
+                        nr, g_arch_macro, st->alts[a].nconds);
                 for (k = 0; k < st->alts[a].nconds; k++) {
                     fprintf(fp, "%s", k ? ", " : "");
                     c_cond(fp, nr, &st->alts[a].conds[k]);
@@ -582,8 +645,8 @@ static int emit_c(FILE *fp, const char *srcname)
             if (!st->plain_allow)
                 continue;
         }
-        fprintf(fp, "    { .nr = %d, .arch = AUDIT_ARCH_X86_64, "
-                    ".arg_count = 0 },\n", nr);
+        fprintf(fp, "    { .nr = %d, .arch = %s, "
+                    ".arg_count = 0 },\n", nr, g_arch_macro);
         entries++;
     }
     fprintf(fp, "};\n");
@@ -626,12 +689,11 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    for (k = 0; k < SC_COUNT; k++)
-        g_by_nr[k] = &sc_table[k];
-    qsort(g_by_nr, SC_COUNT, sizeof(g_by_nr[0]), by_nr_cmp);
-
     if (parse_policy(policy) != 0)
         return 2;
+    for (k = 0; k < g_count; k++)
+        g_by_nr[k] = &g_table[k];
+    qsort(g_by_nr, g_count, sizeof(g_by_nr[0]), by_nr_cmp);
     warn_overlaps();
 
     est = estimate_insns();

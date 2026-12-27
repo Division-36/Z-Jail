@@ -51,6 +51,25 @@ printf 'arch x86_64\ndefault kill\nallow mmap arg1 lt 5\n' > "$W/o.policy"
 if "$GEN" "$W/o.policy" --json "$W/o.json" 2>/dev/null; then bad "unsupported op rejected"; else ok "unsupported op rejected"; fi
 printf 'default kill\nallow read\n' > "$W/m.policy"
 if "$GEN" "$W/m.policy" --json "$W/m.json" 2>/dev/null; then bad "missing arch rejected"; else ok "missing arch rejected"; fi
+printf 'default kill\narch x86_64\nallow read\n' > "$W/n.policy"
+if "$GEN" "$W/n.policy" --json "$W/n.json" 2>/dev/null; then bad "arch-not-first rejected"; else ok "arch-not-first rejected"; fi
+
+echo "=== aarch64 ==="
+printf 'arch aarch64\ndefault kill\ngroup basic-io\nallow mmap arg3 eq 0x22\n' > "$W/arm.policy"
+"$GEN" "$W/arm.policy" --json "$W/arm.json" --c "$W/arm.c" 2>"$W/arm.log" || bad "aarch64 generates"
+TNAME="group skip warns (dup2)"       t grep -q 'dup2 not present' "$W/arm.log"
+TNAME="json arch is AARCH64"          t grep -q 'SCMP_ARCH_AARCH64' "$W/arm.json"
+TNAME="json arch is not X86_64"       t bash -c '! grep -q SCMP_ARCH_X86_64 "$1"' _ "$W/arm.json"
+TNAME="c arch macro AARCH64"          t grep -q 'AUDIT_ARCH_AARCH64' "$W/arm.c"
+TNAME="aarch64 read nr = 63 in C"     t grep -q '\.nr = 63,' "$W/arm.c"
+TNAME="aarch64 mmap nr = 222 in C"    t grep -q '\.nr = 222,' "$W/arm.c"
+printf 'arch aarch64\ndefault kill\nallow open\n' > "$W/arm2.policy"
+if "$GEN" "$W/arm2.policy" --json "$W/arm2.json" 2>"$W/arm2.log"; then bad "open rejected on aarch64"; else ok "open rejected on aarch64"; fi
+TNAME="error names open"              t grep -q 'unknown syscall: open' "$W/arm2.log"
+printf 'arch aarch64\ndefault kill\nallow newfstatat\n' > "$W/arm3.policy"
+"$GEN" "$W/arm3.policy" --json "$W/arm3.json" --c "$W/arm3.c" 2>/dev/null || bad "alias policy generates"
+TNAME="newfstatat resolves to fstatat" t grep -q '"fstatat"' "$W/arm3.json"
+TNAME="aarch64 fstatat nr = 79 in C"   t grep -q '\.nr = 79,' "$W/arm3.c"
 
 if [ "$fail" -ne 0 ]; then
     echo "TESTS FAILED"
