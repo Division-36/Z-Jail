@@ -20,6 +20,8 @@
 - seccomp policy configuration via external JSON file
 - Custom namespace flags per sandbox instance (`--CLONE_NEWNS`, `--no-net`, etc.)
 - Configurable syscall whitelist entries at runtime
+- Per-sandbox rlimits (CPU and address-space limits are already configurable
+  via `--timeout-sec`/`--as-mb`; NOFILE and NPROC remain fixed)
 - Performance profiling hooks for CI latency tracking
 - Fuzz integration (oss-fuzz / libFuzzer)
 

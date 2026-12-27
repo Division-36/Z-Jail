@@ -612,7 +612,6 @@ relative.
 | `CONTRIBUTING.md` | How to contribute |
 | `CHANGELOG.md` | Release history |
 | `ROADMAP.md` | Future plans |
-| `TODO.md` | Known gaps and planned work |
 
 ---
 
