@@ -90,6 +90,19 @@ if "$GEN" "$W/tr.json" --json "$W/tr.out.json" 2>/dev/null; then bad "TRAP defau
 printf '%s' '{"defaultAction":"SCMP_ACT_ALLOW","architectures":["SCMP_ARCH_X86_64"],"syscalls":[]}' > "$W/al.json"
 if "$GEN" "$W/al.json" --json "$W/al.out.json" 2>/dev/null; then bad "ALLOW default rejected"; else ok "ALLOW default rejected"; fi
 
+echo "=== tracing front-end ==="
+printf '111 openat(AT_FDCWD, "x", O_RDONLY) = 3\n111 read(3, "y", 1) = 1\n222 write(1, "z", 1) = 1\n222 exit_group(0)\n+++ exited with 0 +++\n--- SIGCHLD {si_signo=SIGCHLD} ---\n' > "$W/trace.txt"
+python3 strace2policy.py "$W/trace.txt" > "$W/st.policy"
+TNAME="trace policy has arch line"    t grep -q '^arch x86_64' "$W/st.policy"
+"$GEN" "$W/st.policy" --json "$W/st.json" 2>/dev/null
+TNAME="traced names reach json"       t grep -q '"openat"' "$W/st.json"
+TNAME="exit_group traced"             t grep -q '"exit_group"' "$W/st.json"
+TNAME="exit lines ignored"            t bash -c '! grep -q exited "$1"' _ "$W/st.policy"
+printf '111 nosuchcall() = -1 EINVAL\n' > "$W/trace2.txt"
+python3 strace2policy.py "$W/trace2.txt" > "$W/st2.policy"
+if "$GEN" "$W/st2.policy" --json "$W/st2.json" 2>"$W/st2.log"; then bad "bogus traced name rejected by generator"; else ok "bogus traced name rejected by generator"; fi
+TNAME="generator names the bogus syscall" t grep -q 'nosuchcall' "$W/st2.log"
+
 if [ "$fail" -ne 0 ]; then
     echo "TESTS FAILED"
     exit 1
