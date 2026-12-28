@@ -8,7 +8,7 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - run: |
         # The tag must be v<VERSION> or a pre-release of it (v1.2.0-beta);
         # any other version is refused before anything is built.
@@ -36,7 +36,7 @@ jobs:
         cd _dist
         sha256sum z-jail-*.tar.gz packages/* > SHA256SUMS
         cat SHA256SUMS
-    - uses: softprops/action-gh-release@v2
+    - uses: softprops/action-gh-release@v3
       with:
         files: |
           _dist/z-jail-*.tar.gz
