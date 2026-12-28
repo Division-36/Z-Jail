@@ -69,6 +69,27 @@ printf 'arch aarch64\ndefault kill\nallow newfstatat\n' > "$W/arm3.policy"
 TNAME="newfstatat resolves to fstatat" t grep -q '"fstatat"' "$W/arm3.json"
 TNAME="aarch64 fstatat nr = 79 in C"   t grep -q '\.nr = 79,' "$W/arm3.c"
 
+echo "=== json import ==="
+"$GEN" "$W/ex.json" --json "$W/ex3.json" 2>/dev/null
+TNAME="json round-trip identical"     t cmp -s "$W/ex.json" "$W/ex3.json"
+"$GEN" "$W/e.json" --json "$W/e2.json" 2>/dev/null
+TNAME="enosys round-trip identical"   t cmp -s "$W/e.json" "$W/e2.json"
+"$GEN" "$W/ex.json" --c "$W/eximp.c" 2>/dev/null
+TNAME="imported profile emits C"      t test -s "$W/eximp.c"
+printf '%s' '{"defaultAction":"SCMP_ACT_ERRNO","architectures":["SCMP_ARCH_X86_64"],"syscalls":[{"names":["mmap"],"action":"SCMP_ACT_ALLOW","args":[{"index":2,"value":5,"op":"SCMP_CMP_LT"}]}]}' > "$W/lt.json"
+if "$GEN" "$W/lt.json" --json "$W/lt.out.json" 2>"$W/lt.log"; then bad "LT op rejected"; else ok "LT op rejected"; fi
+TNAME="LT error names op"             t grep -q 'unsupported arg op' "$W/lt.log"
+printf '%s' '{"defaultAction":"SCMP_ACT_ERRNO","architectures":["SCMP_ARCH_X86_64","SCMP_ARCH_AARCH64"],"syscalls":[]}' > "$W/ma.json"
+if "$GEN" "$W/ma.json" --json "$W/ma.out.json" 2>"$W/ma.log"; then bad "multi-arch rejected"; else ok "multi-arch rejected"; fi
+TNAME="multi-arch error named"        t grep -q 'multi-arch' "$W/ma.log"
+printf '%s' '{"defaultAction":"SCMP_ACT_ERRNO","architectures":["SCMP_ARCH_X86_64"],"syscalls":[{"names":["nosuchcall"],"action":"SCMP_ACT_ALLOW"}]}' > "$W/un.json"
+if "$GEN" "$W/un.json" --json "$W/un.out.json" 2>"$W/un.log"; then bad "unknown json syscall rejected"; else ok "unknown json syscall rejected"; fi
+TNAME="json error names syscall"      t grep -q 'unknown syscall: nosuchcall' "$W/un.log"
+printf '%s' '{"defaultAction":"SCMP_ACT_TRAP","architectures":["SCMP_ARCH_X86_64"],"syscalls":[]}' > "$W/tr.json"
+if "$GEN" "$W/tr.json" --json "$W/tr.out.json" 2>/dev/null; then bad "TRAP default rejected"; else ok "TRAP default rejected"; fi
+printf '%s' '{"defaultAction":"SCMP_ACT_ALLOW","architectures":["SCMP_ARCH_X86_64"],"syscalls":[]}' > "$W/al.json"
+if "$GEN" "$W/al.json" --json "$W/al.out.json" 2>/dev/null; then bad "ALLOW default rejected"; else ok "ALLOW default rejected"; fi
+
 if [ "$fail" -ne 0 ]; then
     echo "TESTS FAILED"
     exit 1
