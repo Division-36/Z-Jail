@@ -2,9 +2,12 @@
 
 A declarative compiler from a small text policy to a seccomp profile:
 OCI-compatible JSON and/or a C table for Z-Jail's emitter
-(`src/seccomp_bpf.c`). Deny-by-default; deny wins over allow; unknown
-names, architectures or operators are hard errors. Decision logic is
-modeled in `tests/formal/ProfileGenerator.tla` (ADR 005).
+(`src/seccomp_bpf.c`). Input may also be an OCI JSON profile (detected
+by a leading `{`): single-arch, arg ops limited to EQ/NE/MASKED_EQ,
+ERRNO(38) entries become ENOSYS fallbacks. Deny-by-default; deny wins
+over allow; unknown names, architectures or operators are hard errors.
+Decision logic is modeled in `tests/formal/ProfileGenerator.tla`
+(ADR 005).
 
 ## Build and test
 
@@ -82,7 +85,9 @@ rather than silently approximated.
   `gen-syscall-table.sh <arch>`).
 - Max 6 conditions per alternative, max 8 alternatives per syscall
   (the emitter's `arg_rules[6]` shape).
-- Tracing (strace/eBPF -> policy) is a planned front-end, not v1.
+- Tracing is a separate front-end (`strace2policy.py`): plain or
+  pid-prefixed strace lines -> policy skeleton; error paths, ENOSYS
+  fallbacks and argument rules stay manual afterwards.
 
 See `example.policy` for a policy modeled on the shipped static
 profile, and `docs/SECCOMP.md` for the profiles themselves.

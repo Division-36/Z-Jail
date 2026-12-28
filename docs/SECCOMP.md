@@ -86,7 +86,10 @@ OCI JSON and/or a C table for the emitter above. Deny-by-default, deny
 wins, unknown names are errors. The decision logic is specified in
 `tests/formal/ProfileGenerator.tla` and the format is documented in
 `tools/README.md` (see ADR 005). The generated C table is exercised end
-to end by `tests/gen_profile_test.c` through the real emitter.
+to end by `tests/gen_profile_test.c` through the real emitter. OCI JSON
+profiles import back into the same model (round-trip checked), and
+`tools/strace2policy.py` turns traced runs into policy skeletons for
+hand review (error paths and argument rules stay manual).
 
 See `docs/BENCHMARKS.md` for measured performance and
 `docs/AUDIT_SCHEMA.md` for the audit record format.
