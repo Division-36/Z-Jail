@@ -13,7 +13,7 @@ Single-line JSON written to `build/audits/<name>.audit.json`.
 | schema | string | `"z-jail.audit/v1"` |
 | build_id | string | `"Z-Jail/1.2.0"` |
 | timestamp | int64 | Unix epoch seconds |
-| duration_ns | int64 | Wall-clock runtime in ns |
+| duration_ns | int64 | Elapsed runtime (monotonic clock delta) in ns |
 | executable | string | Path to the target binary |
 | verdict | string | `DETERMINISTIC`, `REJECT`, or `UNCERTAIN` |
 | exit_code | int | Child exit code (or -signal; -1 when the child status could not be obtained) |
