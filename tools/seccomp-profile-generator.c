@@ -56,6 +56,7 @@ typedef struct {
 typedef struct {
     int plain_allow; /* group membership or a bare `allow name` */
     int denied;
+    int enosys;      /* ENOSYS-fallback entry (preset or JSON import) */
     int has_conds;
     alt_t alts[MAX_ALTS];
     int nalts;
@@ -168,14 +169,7 @@ static int parse_u32(const char *s, uint32_t *out)
     return 0;
 }
 
-static int is_preset_name(const char *name)
-{
-    int i;
-    for (i = 0; g_enosys_preset[i] != NULL; i++)
-        if (strcmp(g_enosys_preset[i], name) == 0)
-            return 1;
-    return 0;
-}
+/* Preset names resolve through lookup() into per-syscall enosys flags. */
 
 static int group_allow(const char *gname)
 {
@@ -253,6 +247,709 @@ static int parse_conds(int idx, char **tok, int ntok)
     st->nalts++;
     st->has_conds = 1;
     return 0;
+}
+
+/* ---- minimal strict JSON DOM parser (OCI profile import) ---- */
+typedef enum { J_NULL, J_BOOL, J_NUM, J_STR, J_ARR, J_OBJ } jtype_t;
+typedef struct jval {
+    jtype_t t;
+    double num;
+    int boolean;
+    char *str;
+    struct jval **items;
+    char **keys;
+    size_t len, cap;
+} jval_t;
+
+typedef struct {
+    const char *p;
+    char err[160];
+} jparser_t;
+
+static void jerr(jparser_t *jp, const char *msg)
+{
+    snprintf(jp->err, sizeof(jp->err), "%s", msg);
+}
+
+static jval_t *jnew(jtype_t t)
+{
+    jval_t *v = calloc(1, sizeof(*v));
+    if (v != NULL)
+        v->t = t;
+    return v;
+}
+
+static int jpush(jparser_t *jp, jval_t *arr, char *key, jval_t *item)
+{
+    if (arr->len == arr->cap) {
+        size_t ncap = arr->cap != 0 ? arr->cap * 2 : 8;
+        jval_t **ni = realloc(arr->items, ncap * sizeof(*ni));
+        char **nk = NULL;
+        if (ni == NULL) {
+            jerr(jp, "out of memory");
+            return -1;
+        }
+        arr->items = ni;
+        if (arr->t == J_OBJ) {
+            nk = realloc(arr->keys, ncap * sizeof(*nk));
+            if (nk == NULL) {
+                jerr(jp, "out of memory");
+                return -1;
+            }
+            arr->keys = nk;
+        }
+        arr->cap = ncap;
+    }
+    arr->items[arr->len] = item;
+    if (arr->t == J_OBJ)
+        arr->keys[arr->len] = key;
+    arr->len++;
+    return 0;
+}
+
+static void jfree(jval_t *v)
+{
+    size_t i;
+    if (v == NULL)
+        return;
+    for (i = 0; i < v->len; i++) {
+        jfree(v->items[i]);
+        if (v->t == J_OBJ)
+            free(v->keys[i]);
+    }
+    free(v->items);
+    free(v->keys);
+    free(v->str);
+    free(v);
+}
+
+static void jskip(jparser_t *jp)
+{
+    while (*jp->p == ' ' || *jp->p == '\t' || *jp->p == '\n' || *jp->p == '\r')
+        jp->p++;
+}
+
+static char *jparse_str_raw(jparser_t *jp)
+{
+    size_t cap = 32, len = 0;
+    char *out = malloc(cap);
+    if (out == NULL) {
+        jerr(jp, "out of memory");
+        return NULL;
+    }
+    jp->p++; /* opening quote */
+    while (*jp->p != '\0' && *jp->p != '"') {
+        unsigned char c = (unsigned char)*jp->p++;
+        if (c == '\\') {
+            char e = *jp->p++;
+            switch (e) {
+            case '"': c = '"'; break;
+            case '\\': c = '\\'; break;
+            case '/': c = '/'; break;
+            case 'b': c = '\b'; break;
+            case 'f': c = '\f'; break;
+            case 'n': c = '\n'; break;
+            case 'r': c = '\r'; break;
+            case 't': c = '\t'; break;
+            case 'u': {
+                unsigned cp = 0;
+                int k;
+                for (k = 0; k < 4; k++) {
+                    char h = *jp->p++;
+                    cp <<= 4;
+                    if (h >= '0' && h <= '9') cp |= (unsigned)(h - '0');
+                    else if (h >= 'a' && h <= 'f') cp |= (unsigned)(h - 'a' + 10);
+                    else if (h >= 'A' && h <= 'F') cp |= (unsigned)(h - 'A' + 10);
+                    else {
+                        jerr(jp, "bad \\u escape");
+                        free(out);
+                        return NULL;
+                    }
+                }
+                if (cp >= 0x80) {
+                    jerr(jp, "non-ASCII \\u escape unsupported");
+                    free(out);
+                    return NULL;
+                }
+                c = (unsigned char)cp;
+                break;
+            }
+            default:
+                jerr(jp, "bad string escape");
+                free(out);
+                return NULL;
+            }
+        } else if (c < 0x20) {
+            jerr(jp, "control character in string");
+            free(out);
+            return NULL;
+        }
+        if (len + 2 > cap) {
+            char *no;
+            cap *= 2;
+            no = realloc(out, cap);
+            if (no == NULL) {
+                jerr(jp, "out of memory");
+                free(out);
+                return NULL;
+            }
+            out = no;
+        }
+        out[len++] = (char)c;
+    }
+    if (*jp->p != '"') {
+        jerr(jp, "unterminated string");
+        free(out);
+        return NULL;
+    }
+    jp->p++;
+    out[len] = '\0';
+    return out;
+}
+
+static jval_t *jparse_value(jparser_t *jp, int depth);
+
+static jval_t *jparse_number(jparser_t *jp)
+{
+    const char *s = jp->p;
+    char *end = NULL;
+    double d;
+    jval_t *v;
+    if (*jp->p == '-')
+        jp->p++;
+    if (*jp->p == '0') {
+        jp->p++;
+    } else if (isdigit((unsigned char)*jp->p)) {
+        while (isdigit((unsigned char)*jp->p))
+            jp->p++;
+    } else {
+        jerr(jp, "bad number");
+        return NULL;
+    }
+    if (*jp->p == '.') {
+        jp->p++;
+        if (!isdigit((unsigned char)*jp->p)) {
+            jerr(jp, "bad number");
+            return NULL;
+        }
+        while (isdigit((unsigned char)*jp->p))
+            jp->p++;
+    }
+    if (*jp->p == 'e' || *jp->p == 'E') {
+        jp->p++;
+        if (*jp->p == '+' || *jp->p == '-')
+            jp->p++;
+        if (!isdigit((unsigned char)*jp->p)) {
+            jerr(jp, "bad number");
+            return NULL;
+        }
+        while (isdigit((unsigned char)*jp->p))
+            jp->p++;
+    }
+    d = strtod(s, &end);
+    if (end != jp->p) {
+        jerr(jp, "bad number");
+        return NULL;
+    }
+    v = jnew(J_NUM);
+    if (v == NULL) {
+        jerr(jp, "out of memory");
+        return NULL;
+    }
+    v->num = d;
+    return v;
+}
+
+static jval_t *jparse_value(jparser_t *jp, int depth)
+{
+    jval_t *v;
+    jskip(jp);
+    if (depth > 64) {
+        jerr(jp, "nesting too deep");
+        return NULL;
+    }
+    switch (*jp->p) {
+    case '{': {
+        size_t i;
+        jp->p++;
+        v = jnew(J_OBJ);
+        if (v == NULL) { jerr(jp, "out of memory"); return NULL; }
+        jskip(jp);
+        if (*jp->p == '}') {
+            jp->p++;
+            return v;
+        }
+        for (;;) {
+            char *key;
+            jval_t *item;
+            jskip(jp);
+            if (*jp->p != '"') {
+                jerr(jp, "object key must be a string");
+                jfree(v);
+                return NULL;
+            }
+            key = jparse_str_raw(jp);
+            if (key == NULL) {
+                jfree(v);
+                return NULL;
+            }
+            for (i = 0; i < v->len; i++) {
+                if (strcmp(v->keys[i], key) == 0) {
+                    jerr(jp, "duplicate object key");
+                    free(key);
+                    jfree(v);
+                    return NULL;
+                }
+            }
+            jskip(jp);
+            if (*jp->p != ':') {
+                jerr(jp, "expected ':'");
+                free(key);
+                jfree(v);
+                return NULL;
+            }
+            jp->p++;
+            item = jparse_value(jp, depth + 1);
+            if (item == NULL) {
+                free(key);
+                jfree(v);
+                return NULL;
+            }
+            if (jpush(jp, v, key, item) != 0) {
+                free(key);
+                jfree(item);
+                jfree(v);
+                return NULL;
+            }
+            jskip(jp);
+            if (*jp->p == ',') {
+                jp->p++;
+                continue;
+            }
+            if (*jp->p == '}') {
+                jp->p++;
+                return v;
+            }
+            jerr(jp, "expected ',' or '}'");
+            jfree(v);
+            return NULL;
+        }
+    }
+    case '[': {
+        jp->p++;
+        v = jnew(J_ARR);
+        if (v == NULL) { jerr(jp, "out of memory"); return NULL; }
+        jskip(jp);
+        if (*jp->p == ']') {
+            jp->p++;
+            return v;
+        }
+        for (;;) {
+            jval_t *item = jparse_value(jp, depth + 1);
+            if (item == NULL) {
+                jfree(v);
+                return NULL;
+            }
+            if (jpush(jp, v, NULL, item) != 0) {
+                jfree(item);
+                jfree(v);
+                return NULL;
+            }
+            jskip(jp);
+            if (*jp->p == ',') {
+                jp->p++;
+                continue;
+            }
+            if (*jp->p == ']') {
+                jp->p++;
+                return v;
+            }
+            jerr(jp, "expected ',' or ']'");
+            jfree(v);
+            return NULL;
+        }
+    }
+    case '"': {
+        char *s = jparse_str_raw(jp);
+        if (s == NULL)
+            return NULL;
+        v = jnew(J_STR);
+        if (v == NULL) {
+            jerr(jp, "out of memory");
+            free(s);
+            return NULL;
+        }
+        v->str = s;
+        return v;
+    }
+    case 't':
+        if (strncmp(jp->p, "true", 4) == 0) {
+            jp->p += 4;
+            v = jnew(J_BOOL);
+            if (v != NULL)
+                v->boolean = 1;
+            return v;
+        }
+        break;
+    case 'f':
+        if (strncmp(jp->p, "false", 5) == 0) {
+            jp->p += 5;
+            v = jnew(J_BOOL);
+            return v;
+        }
+        break;
+    case 'n':
+        if (strncmp(jp->p, "null", 4) == 0) {
+            jp->p += 4;
+            return jnew(J_NULL);
+        }
+        break;
+    default:
+        if (*jp->p == '-' || isdigit((unsigned char)*jp->p))
+            return jparse_number(jp);
+        break;
+    }
+    jerr(jp, "unexpected character");
+    return NULL;
+}
+
+static jval_t *jparse_document(jparser_t *jp)
+{
+    jval_t *v = jparse_value(jp, 0);
+    if (v == NULL)
+        return NULL;
+    jskip(jp);
+    if (*jp->p != '\0') {
+        jerr(jp, "trailing data after document");
+        jfree(v);
+        return NULL;
+    }
+    return v;
+}
+
+static const jval_t *jobj_get(const jval_t *o, const char *key)
+{
+    size_t i;
+    if (o == NULL || o->t != J_OBJ)
+        return NULL;
+    for (i = 0; i < o->len; i++)
+        if (strcmp(o->keys[i], key) == 0)
+            return o->items[i];
+    return NULL;
+}
+
+static int jnum_u32(const jval_t *v, uint32_t *out)
+{
+    double d;
+    uint32_t u;
+    if (v == NULL || v->t != J_NUM)
+        return -1;
+    d = v->num;
+    if (d < 0 || d > 4294967295.0)
+        return -1;
+    u = (uint32_t)d;
+    if ((double)u != d)
+        return -1;
+    *out = u;
+    return 0;
+}
+
+static int import_json_policy(const char *path)
+{
+    FILE *fp = fopen(path, "rb");
+    char *buf = NULL;
+    long sz;
+    jparser_t jp;
+    jval_t *root = NULL;
+    const jval_t *v;
+    int rc = -1;
+    size_t i;
+
+    if (fp == NULL) {
+        fprintf(stderr, "%s: %s\n", path, strerror(errno));
+        return -1;
+    }
+    if (fseek(fp, 0, SEEK_END) != 0 || (sz = ftell(fp)) < 0 ||
+        fseek(fp, 0, SEEK_SET) != 0) {
+        fprintf(stderr, "%s: cannot size file\n", path);
+        fclose(fp);
+        return -1;
+    }
+    buf = malloc((size_t)sz + 1);
+    if (buf == NULL) {
+        fprintf(stderr, "%s: out of memory\n", path);
+        fclose(fp);
+        return -1;
+    }
+    if (sz > 0 && fread(buf, 1, (size_t)sz, fp) != (size_t)sz) {
+        fprintf(stderr, "%s: short read\n", path);
+        free(buf);
+        fclose(fp);
+        return -1;
+    }
+    fclose(fp);
+    buf[sz] = '\0';
+
+    jp.p = buf;
+    jp.err[0] = '\0';
+    root = jparse_document(&jp);
+    if (root == NULL) {
+        fprintf(stderr, "%s: json: %s\n", path,
+                jp.err[0] != '\0' ? jp.err : "parse error");
+        goto out;
+    }
+    if (root->t != J_OBJ) {
+        fprintf(stderr, "%s: json: root must be an object\n", path);
+        goto out;
+    }
+
+    /* Architecture selection (must precede name resolution). */
+    {
+        int have_x64 = 0, have_arm = 0;
+        const jval_t *archs = jobj_get(root, "architectures");
+        if (archs != NULL) {
+            if (archs->t != J_ARR) {
+                fprintf(stderr, "%s: json: architectures must be an array\n", path);
+                goto out;
+            }
+            for (i = 0; i < archs->len; i++) {
+                const jval_t *a = archs->items[i];
+                if (a->t != J_STR) {
+                    fprintf(stderr, "%s: json: architecture must be a string\n", path);
+                    goto out;
+                }
+                if (strcmp(a->str, "SCMP_ARCH_X86_64") == 0)
+                    have_x64 = 1;
+                else if (strcmp(a->str, "SCMP_ARCH_AARCH64") == 0)
+                    have_arm = 1;
+            }
+            if (have_x64 && have_arm) {
+                fprintf(stderr, "%s: json: multi-arch profiles are not "
+                                "supported in v1; split per architecture\n", path);
+                goto out;
+            }
+            if (!have_x64 && !have_arm) {
+                fprintf(stderr, "%s: json: no supported architecture "
+                                "(want SCMP_ARCH_X86_64 or SCMP_ARCH_AARCH64)\n", path);
+                goto out;
+            }
+        } else {
+            fprintf(stderr, "warning: %s: no architectures field; "
+                            "assuming x86_64\n", path);
+            have_x64 = 1;
+        }
+        if (have_arm) {
+            g_table = sc_table_aarch64;
+            g_count = SC_COUNT_OF(sc_table_aarch64);
+            g_arch_json = "SCMP_ARCH_AARCH64";
+            g_arch_macro = "AUDIT_ARCH_AARCH64";
+        } else {
+            g_table = sc_table_x86_64;
+            g_count = SC_COUNT_OF(sc_table_x86_64);
+            g_arch_json = "SCMP_ARCH_X86_64";
+            g_arch_macro = "AUDIT_ARCH_X86_64";
+        }
+        if (g_count > SC_MAX) {
+            fprintf(stderr, "%s: json: syscall table larger than supported\n", path);
+            goto out;
+        }
+        g_arch_set = 1;
+    }
+
+    /* Default action. */
+    v = jobj_get(root, "defaultAction");
+    if (v == NULL || v->t != J_STR) {
+        fprintf(stderr, "%s: json: defaultAction (string) is required\n", path);
+        goto out;
+    }
+    {
+        const jval_t *de = jobj_get(root, "defaultErrnoRet");
+        uint32_t den = 1;
+        if (de != NULL && jnum_u32(de, &den) != 0) {
+            fprintf(stderr, "%s: json: bad defaultErrnoRet\n", path);
+            goto out;
+        }
+        if (strcmp(v->str, "SCMP_ACT_KILL_PROCESS") == 0 ||
+            strcmp(v->str, "SCMP_ACT_KILL") == 0 ||
+            strcmp(v->str, "SCMP_ACT_KILL_THREAD") == 0) {
+            g_default_kind = DEF_KILL;
+        } else if (strcmp(v->str, "SCMP_ACT_ERRNO") == 0) {
+            if (den > 0xffff) {
+                fprintf(stderr, "%s: json: defaultErrnoRet out of range\n", path);
+                goto out;
+            }
+            g_default_kind = DEF_ERRNO;
+            g_default_errno = (int)den;
+        } else if (strcmp(v->str, "SCMP_ACT_ALLOW") == 0) {
+            fprintf(stderr, "%s: json: defaultAction ALLOW is not supported "
+                            "in v1 (deny-subtract mode is phase 2)\n", path);
+            goto out;
+        } else {
+            fprintf(stderr, "%s: json: unsupported defaultAction: %s\n",
+                    path, v->str);
+            goto out;
+        }
+    }
+
+    /* Syscall entries. */
+    v = jobj_get(root, "syscalls");
+    if (v != NULL) {
+        if (v->t != J_ARR) {
+            fprintf(stderr, "%s: json: syscalls must be an array\n", path);
+            goto out;
+        }
+        for (i = 0; i < v->len; i++) {
+            const jval_t *e = v->items[i];
+            const jval_t *names, *action, *args, *er;
+            size_t ni;
+            int act; /* 0 allow, 1 enosys, 2 deny */
+            if (e->t != J_OBJ) {
+                fprintf(stderr, "%s: json: syscall entry must be an object\n", path);
+                goto out;
+            }
+            names = jobj_get(e, "names");
+            action = jobj_get(e, "action");
+            args = jobj_get(e, "args");
+            er = jobj_get(e, "errnoRet");
+            if (names == NULL || names->t != J_ARR || names->len == 0 ||
+                action == NULL || action->t != J_STR) {
+                fprintf(stderr, "%s: json: entry needs names[] and action\n", path);
+                goto out;
+            }
+            if (args != NULL && args->t != J_ARR) {
+                fprintf(stderr, "%s: json: args must be an array\n", path);
+                goto out;
+            }
+            if (strcmp(action->str, "SCMP_ACT_ALLOW") == 0) {
+                act = 0;
+            } else if (strcmp(action->str, "SCMP_ACT_ERRNO") == 0) {
+                uint32_t n = 0;
+                if (er != NULL && jnum_u32(er, &n) != 0) {
+                    fprintf(stderr, "%s: json: bad errnoRet\n", path);
+                    goto out;
+                }
+                if (er != NULL && n == 38) {
+                    act = 1;
+                } else if (er == NULL ||
+                           (g_default_kind == DEF_ERRNO &&
+                            (int)n == g_default_errno)) {
+                    act = 2;
+                } else {
+                    fprintf(stderr, "%s: json: ERRNO(%u) entries are not "
+                                    "supported in v1 (only ENOSYS/38 "
+                                    "fallbacks and default-errno denies)\n",
+                            path, n);
+                    goto out;
+                }
+            } else if (strcmp(action->str, "SCMP_ACT_KILL_PROCESS") == 0 ||
+                       strcmp(action->str, "SCMP_ACT_KILL") == 0 ||
+                       strcmp(action->str, "SCMP_ACT_KILL_THREAD") == 0) {
+                act = 2;
+            } else {
+                fprintf(stderr, "%s: json: unsupported action: %s\n",
+                        path, action->str);
+                goto out;
+            }
+            if (act != 0 && args != NULL && args->len > 0) {
+                fprintf(stderr, "%s: json: args on a non-ALLOW entry are "
+                                "not supported\n", path);
+                goto out;
+            }
+            for (ni = 0; ni < names->len; ni++) {
+                const jval_t *nm = names->items[ni];
+                int idx;
+                sc_state *st;
+                if (nm->t != J_STR) {
+                    fprintf(stderr, "%s: json: syscall name must be a string\n", path);
+                    goto out;
+                }
+                idx = lookup(nm->str);
+                if (idx < 0) {
+                    fprintf(stderr, "%s: json: unknown syscall: %s\n",
+                            path, nm->str);
+                    goto out;
+                }
+                st = &g_states[idx];
+                if (act == 2) {
+                    st->denied = 1;
+                } else if (act == 1) {
+                    st->enosys = 1;
+                } else if (args == NULL || args->len == 0) {
+                    st->plain_allow = 1;
+                } else {
+                    alt_t *alt;
+                    size_t ai;
+                    if (st->nalts >= MAX_ALTS) {
+                        fprintf(stderr, "%s: json: too many alternatives "
+                                        "for %s\n", path, nm->str);
+                        goto out;
+                    }
+                    alt = &st->alts[st->nalts];
+                    alt->nconds = 0;
+                    for (ai = 0; ai < args->len; ai++) {
+                        const jval_t *aj = args->items[ai];
+                        const jval_t *jidx, *jop, *jval, *jval2;
+                        uint32_t ix, val;
+                        cond_t *c;
+                        if (aj->t != J_OBJ) {
+                            fprintf(stderr, "%s: json: arg must be an object\n", path);
+                            goto out;
+                        }
+                        jidx = jobj_get(aj, "index");
+                        jop = jobj_get(aj, "op");
+                        jval = jobj_get(aj, "value");
+                        jval2 = jobj_get(aj, "valueTwo");
+                        if (jnum_u32(jidx, &ix) != 0 || ix > 5 ||
+                            jop == NULL || jop->t != J_STR ||
+                            jnum_u32(jval, &val) != 0) {
+                            fprintf(stderr, "%s: json: bad arg entry for %s\n",
+                                    path, nm->str);
+                            goto out;
+                        }
+                        if (alt->nconds >= MAX_CONDS) {
+                            fprintf(stderr, "%s: json: too many arg "
+                                            "conditions for %s\n", path, nm->str);
+                            goto out;
+                        }
+                        c = &alt->conds[alt->nconds];
+                        c->arg = (int)ix;
+                        c->v2 = 0;
+                        if (strcmp(jop->str, "SCMP_CMP_EQ") == 0) {
+                            c->op = OP_EQ;
+                            c->v1 = val;
+                        } else if (strcmp(jop->str, "SCMP_CMP_NE") == 0) {
+                            c->op = OP_NE;
+                            c->v1 = val;
+                        } else if (strcmp(jop->str, "SCMP_CMP_MASKED_EQ") == 0) {
+                            uint32_t exp2;
+                            if (jnum_u32(jval2, &exp2) != 0) {
+                                fprintf(stderr, "%s: json: MASKED_EQ "
+                                                "needs valueTwo\n", path);
+                                goto out;
+                            }
+                            c->op = OP_MASK;
+                            c->v1 = val;    /* value  = mask (datum_a) */
+                            c->v2 = exp2;   /* valueTwo = expected (datum_b) */
+                        } else {
+                            fprintf(stderr, "%s: json: unsupported arg op "
+                                            "for %s: %s (v1: EQ, NE, "
+                                            "MASKED_EQ)\n",
+                                    path, nm->str, jop->str);
+                            goto out;
+                        }
+                        alt->nconds++;
+                    }
+                    st->nalts++;
+                    st->has_conds = 1;
+                }
+            }
+        }
+    }
+    rc = 0;
+out:
+    jfree(root);
+    free(buf);
+    return rc;
 }
 
 static int parse_policy(const char *path)
@@ -347,6 +1044,14 @@ static int parse_policy(const char *path)
                 return fail("unknown preset (v1: enosys)", ntok > 1 ? tok[1] : "?");
             }
             g_preset_enosys = 1;
+            {
+                int p;
+                for (p = 0; g_enosys_preset[p] != NULL; p++) {
+                    int idx = lookup(g_enosys_preset[p]);
+                    if (idx >= 0)
+                        g_states[idx].enosys = 1;
+                }
+            }
         } else if (strcmp(tok[0], "group") == 0) {
             int i;
             if (ntok < 2) {
@@ -432,7 +1137,7 @@ static int effective_action(int idx)
     const sc_state *st = &g_states[idx];
     if (st->denied)
         return -1;
-    if (g_preset_enosys && is_preset_name(g_table[idx].name))
+    if (st->enosys)
         return ACT_ENOSYS;
     if (st->plain_allow || st->has_conds)
         return ACT_ALLOW;
@@ -544,8 +1249,14 @@ static int emit_json(FILE *fp)
     }
     fprintf(fp, "], \"action\": \"SCMP_ACT_ALLOW\"}");
 
-    /* ENOSYS preset names. */
-    if (g_preset_enosys) {
+    /* ENOSYS entries (preset or imported), grouped. */
+    {
+        int have_enosys = 0;
+        size_t k2;
+        for (k2 = 0; k2 < g_count; k2++)
+            if (effective_action((int)k2) == ACT_ENOSYS)
+                have_enosys = 1;
+        if (have_enosys) {
         int any = 0;
         fprintf(fp, ",\n    {\"names\": [");
         for (i = 0; i < g_count; i++) {
@@ -556,6 +1267,7 @@ static int emit_json(FILE *fp)
             }
         }
         fprintf(fp, "], \"action\": \"SCMP_ACT_ERRNO\", \"errnoRet\": 38}");
+        }
     }
 
     /* Argument-ruled alternatives, one entry each. */
@@ -607,16 +1319,14 @@ static int emit_c(FILE *fp, const char *srcname)
     long entries = 0, argrules = 0;
 
     /* The C emitter is allow-or-kill: ENOSYS cannot be expressed. */
-    if (g_preset_enosys) {
-        for (i = 0; i < g_count; i++)
-            if (effective_action((int)i) == ACT_ENOSYS) {
-                fprintf(stderr, "error: preset %s would be ENOSYS but the "
-                                "C emitter only allows or kills; "
-                                "use JSON output or drop the preset\n",
-                        g_table[i].name);
-                return -1;
-            }
-    }
+    for (i = 0; i < g_count; i++)
+        if (effective_action((int)i) == ACT_ENOSYS) {
+            fprintf(stderr, "error: %s would be ENOSYS but the C emitter "
+                            "only allows or kills; use JSON output or "
+                            "remove the ENOSYS entries\n",
+                    g_table[i].name);
+            return -1;
+        }
     fprintf(fp, "/* generated by seccomp-profile-generator from %s;\n"
                 " * do not edit by hand. Compile as its own translation\n"
                 " * unit and link with src/seccomp_bpf.c built with\n"
@@ -693,8 +1403,20 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    if (parse_policy(policy) != 0)
-        return 2;
+    {
+        FILE *probe = fopen(policy, "r");
+        int ch = EOF, is_json = 0;
+        if (probe != NULL) {
+            do {
+                ch = fgetc(probe);
+            } while (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r');
+            is_json = (ch == '{');
+            fclose(probe);
+        }
+        if ((is_json ? import_json_policy(policy)
+                     : parse_policy(policy)) != 0)
+            return 2;
+    }
     for (k = 0; k < g_count; k++)
         g_by_nr[k] = &g_table[k];
     qsort(g_by_nr, g_count, sizeof(g_by_nr[0]), by_nr_cmp);
