@@ -323,6 +323,13 @@ int apply_whitelist(void)
     return apply_whitelist_profile(0);
 }
 
+#ifdef ZJAIL_GENERATED_PROFILE
+int apply_generated_profile(void)
+{
+    return apply_rules(gen_profile, gen_profile_size);
+}
+#endif
+
 /* Minimal guard used when seccomp is not enforced: allow everything
    except prctl(PR_SET_PDEATHSIG, ...), so a guest cannot disarm the
    parent-death protection armed by the child before exec. Kills with

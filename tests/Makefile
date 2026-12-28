@@ -16,7 +16,7 @@ PAYLOADS:=hello_static payload_chroot_escape payload_cpu_exhaust\
   payload_pdeath_x32
 DYN_PAYLOADS:=hello_dynamic payload_readdir payload_dlopen payload_closefrom payload_openat2
 .PHONY:all clean setup
-all: build/.stamp $(PAYLOADS) $(DYN_PAYLOADS) payload_fd_inherited_read_dyn payload_pthread payload_cpp blake2b_known seccomp_filter_test util_unit_test audit_unit_test seccomp_emitter_test sandbox_unit_test
+all: build/.stamp $(PAYLOADS) $(DYN_PAYLOADS) payload_fd_inherited_read_dyn payload_pthread payload_cpp blake2b_known seccomp_filter_test util_unit_test audit_unit_test seccomp_emitter_test sandbox_unit_test gen_profile_test
 build/.stamp:
 	mkdir -p build
 	touch $@
@@ -40,6 +40,14 @@ audit_unit_test:build/.stamp audit_unit_test.c ../src/audit.c ../src/util.c ../s
 	$(CC) -O2 -g -I../include -o build/audit_unit_test audit_unit_test.c ../src/audit.c ../src/util.c ../src/log.c
 seccomp_emitter_test:build/.stamp seccomp_emitter_test.c ../src/seccomp_bpf.c ../src/log.c ../include/*.h
 	$(CC) -O2 -g -I../include -Wl,--wrap=prctl -o build/seccomp_emitter_test seccomp_emitter_test.c ../src/seccomp_bpf.c ../src/log.c
+build/gen_profile.c: ../tools/example.policy ../tools/seccomp-profile-generator
+	../tools/seccomp-profile-generator ../tools/example.policy --c $@
+build/gen_profile.o: build/gen_profile.c
+	$(CC) $(CFLAGS) -c -o $@ build/gen_profile.c
+../tools/seccomp-profile-generator: ../tools/seccomp-profile-generator.c ../tools/syscalls_x86_64.inc ../tools/syscalls_aarch64.inc
+	$(MAKE) -C ../tools
+gen_profile_test:build/.stamp gen_profile_test.c ../src/seccomp_bpf.c ../src/log.c build/gen_profile.o ../include/*.h
+	$(CC) $(CFLAGS) -DZJAIL_GENERATED_PROFILE -Wl,--wrap=prctl -o build/gen_profile_test gen_profile_test.c ../src/seccomp_bpf.c ../src/log.c build/gen_profile.o
 sandbox_unit_test:build/.stamp sandbox_unit_test.c ../src/sandbox.c ../src/seccomp_bpf.c ../src/log.c ../src/util.c ../include/*.h
 	$(CC) -O2 -g -I../include -o build/sandbox_unit_test sandbox_unit_test.c ../src/sandbox.c ../src/seccomp_bpf.c ../src/log.c ../src/util.c
 setup:all

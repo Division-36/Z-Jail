@@ -16,9 +16,7 @@ TNAME="json is valid"                 t python3 -m json.tool "$W/ex.json"
 TNAME="deterministic output"          t cmp -s "$W/ex.json" "$W/ex.json"
 "$GEN" example.policy --json "$W/ex2.json" --c "$W/ex2.c" 2>/dev/null
 TNAME="deterministic (rerun)"         t cmp -s "$W/ex.json" "$W/ex2.json"
-printf '#include <stdint.h>\n#include <linux/audit.h>\n#include "seccomp_bpf.h"\n' > "$W/wrap.c"
-if [ -s "$W/ex.c" ]; then cat "$W/ex.c" >> "$W/wrap.c"; fi
-if [ -s "$W/ex.c" ] && gcc -fsyntax-only -I../include "$W/wrap.c" >/dev/null 2>&1; then
+if [ -s "$W/ex.c" ] && gcc -fsyntax-only -I../include "$W/ex.c" >/dev/null 2>&1; then
     ok "generated C compiles"
 else
     bad "generated C compiles"

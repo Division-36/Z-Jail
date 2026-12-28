@@ -63,10 +63,13 @@ JSON follows the OCI runtime-spec seccomp object: `defaultAction`,
 (libseccomp `datum_a`/`datum_b`; note the field order, it is a
 long-standing interop trap).
 
-The C output is a fragment to include after `<linux/audit.h>` and
-`include/seccomp_bpf.h`: `gen_profile[]`, `gen_profile_size`,
-`gen_arg_rules_size`. The emitter is allow-or-kill, so `--c` with the
-ENOSYS preset active is refused rather than silently approximated.
+The C output is a self-contained translation unit defining
+`gen_profile[]`, `gen_profile_size` and `gen_arg_rules_size`. Compile
+it and link with `src/seccomp_bpf.c` built with
+`-DZJAIL_GENERATED_PROFILE` to use `apply_generated_profile()` (the
+path `tests/gen_profile_test.c` exercises). The emitter is
+allow-or-kill, so `--c` with the ENOSYS preset active is refused
+rather than silently approximated.
 
 ## Limits
 

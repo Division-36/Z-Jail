@@ -20,8 +20,8 @@ trap 'rm -rf "$TMP"' EXIT
 
 echo "=== [1/5] build + run unit tests ==="
 make -C tests util_unit_test audit_unit_test seccomp_emitter_test \
-    seccomp_filter_test blake2b_known >/dev/null
-for t in util_unit_test audit_unit_test seccomp_emitter_test seccomp_filter_test blake2b_known; do
+    seccomp_filter_test blake2b_known gen_profile_test >/dev/null
+for t in util_unit_test audit_unit_test seccomp_emitter_test seccomp_filter_test blake2b_known gen_profile_test; do
     echo "--- $t ---"
     "./tests/build/$t"
 done
