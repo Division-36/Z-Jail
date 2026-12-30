@@ -1,2 +1,3 @@
+/seccomp-profile-generator
 __pycache__/
 *.pyc
