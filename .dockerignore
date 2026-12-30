@@ -1,5 +1,30 @@
+# VCS and local agent state
+.git
+Context
+paper
+
+# Build outputs (regenerated inside the image)
 build/
 _build/
-.git/
+_dist/
+tests/build/
 *.o
 *.d
+z_jail
+tools/seccomp-profile-generator
+zjail/_bin/z_jail
+lib/zjail/z_jail
+
+# Python caches and packaging leftovers
+__pycache__/
+**/__pycache__/
+*.pyc
+*.egg-info/
+
+# Local secrets / signing material
+*.key
+*.minisig
+.release-key
+
+# Benchmark data and reports (not needed to build or test the image)
+_benchmarks
