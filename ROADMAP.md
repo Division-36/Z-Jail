@@ -14,7 +14,7 @@
 - `--dynamic` profile for dynamically linked targets
 - man page, shell completions (bash, zsh, fish)
 - seccomp robustness benchmark (`_benchmarks/seccomp_robustness/`)
-- CI: build, gated coverage, lint, deps, CodeQL, release
+- CI: build, gated coverage, lint, deps, release; CodeQL via GitHub default setup (c-cpp, python, ruby)
 
 ## v2 (planned)
 - seccomp policy configuration via external JSON file
