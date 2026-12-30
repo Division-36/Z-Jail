@@ -10,4 +10,4 @@ for i in $(seq 1 10); do
     $Z --root="$R" --seccomp-enforce -- bin/hello_static 2>/dev/null || true
     t1=$(date +%s%N)
     echo "$((t1-t0)) ns"
-done | tee _benchmarks/reports/latency_$(date +%Y%m%d_%H%M%S).txt
+done | tee "_benchmarks/reports/latency_$(date +%Y%m%d_%H%M%S).txt"

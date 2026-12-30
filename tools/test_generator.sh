@@ -1,7 +1,7 @@
 #!/bin/bash
 # End-to-end checks for seccomp-profile-generator (see tools/README.md).
 set -u
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 GEN=./seccomp-profile-generator
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
