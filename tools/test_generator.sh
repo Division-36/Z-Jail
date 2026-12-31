@@ -21,7 +21,8 @@ if [ -s "$W/ex.c" ] && gcc -fsyntax-only -I../include "$W/ex.c" >/dev/null 2>&1;
 else
     bad "generated C compiles"
 fi
-TNAME="mmap flags rule in json"       t grep -q '"index": 3, "value": 34, "op": "SCMP_CMP_EQ"' "$W/ex.json"
+TNAME="mmap flags rule in json"       t grep -q '"index": 3, "value": 4294967295, "valueTwo": 34, "op": "SCMP_CMP_MASKED_EQ"' "$W/ex.json"
+TNAME="prlimit64 eq64 in json"        t grep -q '"index": 2, "value": 0, "op": "SCMP_CMP_EQ"' "$W/ex.json"
 TNAME="mask semantics value=mask"     t grep -q '"value": 4, "valueTwo": 0, "op": "SCMP_CMP_MASKED_EQ"' "$W/ex.json"
 TNAME="prlimit64 rule in json"        t grep -q '"names": \["prlimit64"\]' "$W/ex.json"
 TNAME="sizes emitted in C"            t grep -q 'gen_profile_size' "$W/ex.c"
@@ -76,6 +77,9 @@ TNAME="json round-trip identical"     t cmp -s "$W/ex.json" "$W/ex3.json"
 TNAME="enosys round-trip identical"   t cmp -s "$W/e.json" "$W/e2.json"
 "$GEN" "$W/ex.json" --c "$W/eximp.c" 2>/dev/null
 TNAME="imported profile emits C"      t test -s "$W/eximp.c"
+TNAME="round-trip preserves eq64 hi_zero" t grep -q '\.nr = 302,.*\.value = 0x0, \.mask = 0x0, \.hi_zero = 1,' "$W/eximp.c"
+TNAME="round-trip preserves eq32 hi_zero" t grep -q '\.nr = 16,.*\.value = 0x5401, \.mask = 0x0, \.hi_zero = 0,' "$W/eximp.c"
+TNAME="round-trip C body identical"   t bash -c 'diff -u <(tail -n +3 "$1") <(tail -n +3 "$2")' _ "$W/ex.c" "$W/eximp.c"
 printf '%s' '{"defaultAction":"SCMP_ACT_ERRNO","architectures":["SCMP_ARCH_X86_64"],"syscalls":[{"names":["mmap"],"action":"SCMP_ACT_ALLOW","args":[{"index":2,"value":5,"op":"SCMP_CMP_LT"}]}]}' > "$W/lt.json"
 if "$GEN" "$W/lt.json" --json "$W/lt.out.json" 2>"$W/lt.log"; then bad "LT op rejected"; else ok "LT op rejected"; fi
 TNAME="LT error names op"             t grep -q 'unsupported arg op' "$W/lt.log"
