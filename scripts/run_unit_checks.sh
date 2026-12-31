@@ -11,6 +11,9 @@
 #
 # Run from anywhere; needs gcc/make and (optionally) gcov/readelf.
 # No network access required.
+
+# ### Checked by Devi! ### #
+
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
