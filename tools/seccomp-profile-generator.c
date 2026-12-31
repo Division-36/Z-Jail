@@ -239,6 +239,13 @@ static int parse_conds(int idx, char **tok, int ntok)
                 return fail("bad mask value", argtok);
             if (i >= ntok || parse_u32(tok[i++], &c->v2) != 0)
                 return fail("bad masked value", argtok);
+            /* An all-ones mask is just a low-32 equality; fold it so the
+               text and JSON paths build the same internal rule. */
+            if (c->v1 == UINT32_MAX) {
+                c->op = OP_EQ;
+                c->v1 = c->v2;
+                c->v2 = 0;
+            }
         } else {
             return fail("unsupported operator (eq|ne|mask|eq64)", tok[i]);
         }

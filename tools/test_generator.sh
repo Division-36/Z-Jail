@@ -109,6 +109,14 @@ TNAME="arg-only JSON re-imports" t test -s "$W/ao2.json"
 TNAME="arg-only JSON emits C" t test -s "$W/ao2.c"
 TNAME="arg-only rule survives round-trip" t grep -q '"index": 3' "$W/ao2.json"
 
+echo "=== all-ones mask folds to a plain equality ==="
+printf 'arch x86_64\ndefault kill\nallow mmap arg2 mask 4294967295 0\n' > "$W/fold.policy"
+"$GEN" "$W/fold.policy" --c "$W/fold.c" 2>/dev/null
+TNAME="folded rule emits no BPF mask" t grep -q '\.arg_idx = 2, \.value = 0x0, \.mask = 0x0' "$W/fold.c"
+"$GEN" "$W/fold.policy" --json "$W/fold.json" 2>/dev/null
+"$GEN" "$W/fold.json" --c "$W/foldrt.c" 2>/dev/null
+TNAME="folded rule stable over JSON round-trip" t grep -q '\.arg_idx = 2, \.value = 0x0, \.mask = 0x0' "$W/foldrt.c"
+
 echo "=== tracing front-end ==="
 printf '111 openat(AT_FDCWD, "x", O_RDONLY) = 3\n111 read(3, "y", 1) = 1\n222 write(1, "z", 1) = 1\n222 exit_group(0)\n+++ exited with 0 +++\n--- SIGCHLD {si_signo=SIGCHLD} ---\n' > "$W/trace.txt"
 python3 strace2policy.py "$W/trace.txt" > "$W/st.policy"
