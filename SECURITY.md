@@ -4,7 +4,7 @@
 
 Report vulnerabilities to **zs.01117875692@gmail.com**.
 
-PGP fingerprint: `EE312DB36D291264CFA633D88425CD491504A21A` (the same key signs the apt repository). Release artifacts are signed with minisign; see `RELEASE-SIGNING.md`.
+PGP/GPG fingerprint: `EE312DB36D291264CFA633D88425CD491504A21A` (expires 2028-12-22; the same key signs the apt repository). Release tarballs are signed with a separate minisign key; see `RELEASE-SIGNING.md` for both.
 
 ## Scope
 
