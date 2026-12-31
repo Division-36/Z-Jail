@@ -915,7 +915,7 @@ static int import_json_policy(const char *path)
                         c->arg = (int)ix;
                         c->v2 = 0;
                         if (strcmp(jop->str, "SCMP_CMP_EQ") == 0) {
-                            c->op = OP_EQ;
+                            c->op = OP_EQ64;
                             c->v1 = val;
                         } else if (strcmp(jop->str, "SCMP_CMP_NE") == 0) {
                             c->op = OP_NE;
@@ -927,9 +927,14 @@ static int import_json_policy(const char *path)
                                                 "needs valueTwo\n", path);
                                 goto out;
                             }
-                            c->op = OP_MASK;
-                            c->v1 = val;    /* value  = mask (datum_a) */
-                            c->v2 = exp2;   /* valueTwo = expected (datum_b) */
+                            if (val == UINT32_MAX) {
+                                c->op = OP_EQ;
+                                c->v1 = exp2;
+                            } else {
+                                c->op = OP_MASK;
+                                c->v1 = val;    /* value  = mask (datum_a) */
+                                c->v2 = exp2;   /* valueTwo = expected (datum_b) */
+                            }
                         } else {
                             fprintf(stderr, "%s: json: unsupported arg op "
                                             "for %s: %s (v1: EQ, NE, "
@@ -1206,6 +1211,12 @@ static void json_cond(FILE *fp, const cond_t *c)
 {
     switch (c->op) {
     case OP_EQ:
+        /* Low-32-bit equality: (arg & 0xffffffff) == v1 in OCI/libseccomp. */
+        fprintf(fp, "{\"index\": %d, \"value\": %" PRIu32
+                    ", \"valueTwo\": %" PRIu32
+                    ", \"op\": \"SCMP_CMP_MASKED_EQ\"}",
+                c->arg, UINT32_MAX, c->v1);
+        break;
     case OP_EQ64:
         fprintf(fp, "{\"index\": %d, \"value\": %" PRIu32
                     ", \"op\": \"SCMP_CMP_EQ\"}", c->arg, c->v1);
