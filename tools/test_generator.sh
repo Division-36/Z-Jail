@@ -38,6 +38,11 @@ printf 'arch x86_64\ndefault kill\npreset enosys\nallow clone3 read\n' > "$W/e.p
 TNAME="clone3 enosys in json"         t grep -q '"clone3"' "$W/e.json"
 TNAME="errnoRet 38"                   t grep -q '"errnoRet": 38' "$W/e.json"
 if "$GEN" "$W/e.policy" --c "$W/e.c" 2>/dev/null; then bad "enosys+C refused"; else ok "enosys+C refused"; fi
+printf 'arch x86_64\ndefault errno 1\nallow read\n' > "$W/de.policy"
+"$GEN" "$W/de.policy" --c "$W/de.c" 2>"$W/de.log"
+TNAME="default errno to C warns (kill fallback)" t grep -q 'not representable in the C table' "$W/de.log"
+"$GEN" "$W/de.policy" --json "$W/de.json" 2>/dev/null
+TNAME="default errno JSON keeps ERRNO" t grep -q SCMP_ACT_ERRNO "$W/de.json"
 
 echo "=== loud errors ==="
 printf 'arch x86_64\ndefault kill\nallow nosuchcall\n' > "$W/u.policy"
