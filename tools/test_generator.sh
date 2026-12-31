@@ -99,6 +99,16 @@ if "$GEN" "$W/tr.json" --json "$W/tr.out.json" 2>/dev/null; then bad "TRAP defau
 printf '%s' '{"defaultAction":"SCMP_ACT_ALLOW","architectures":["SCMP_ARCH_X86_64"],"syscalls":[]}' > "$W/al.json"
 if "$GEN" "$W/al.json" --json "$W/al.out.json" 2>/dev/null; then bad "ALLOW default rejected"; else ok "ALLOW default rejected"; fi
 
+echo "=== arg-only policy (no plain allows) ==="
+printf 'arch x86_64\ndefault kill\nallow mmap arg3 eq 0x22\n' > "$W/argonly.policy"
+"$GEN" "$W/argonly.policy" --json "$W/ao.json" --c "$W/ao.c" 2>/dev/null
+TNAME="arg-only emits no empty names group" t bash -c '! grep -q "\"names\": \[\]" "$1"' _ "$W/ao.json"
+"$GEN" "$W/ao.json" --json "$W/ao2.json" 2>"$W/ao2.log"
+TNAME="arg-only JSON re-imports" t test -s "$W/ao2.json"
+"$GEN" "$W/ao.json" --c "$W/ao2.c" 2>/dev/null
+TNAME="arg-only JSON emits C" t test -s "$W/ao2.c"
+TNAME="arg-only rule survives round-trip" t grep -q '"index": 3' "$W/ao2.json"
+
 echo "=== tracing front-end ==="
 printf '111 openat(AT_FDCWD, "x", O_RDONLY) = 3\n111 read(3, "y", 1) = 1\n222 write(1, "z", 1) = 1\n222 exit_group(0)\n+++ exited with 0 +++\n--- SIGCHLD {si_signo=SIGCHLD} ---\n' > "$W/trace.txt"
 python3 strace2policy.py "$W/trace.txt" > "$W/st.policy"

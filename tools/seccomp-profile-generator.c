@@ -1238,7 +1238,6 @@ static void json_cond(FILE *fp, const cond_t *c)
 static int emit_json(FILE *fp)
 {
     size_t i;
-    int first = 1;
 
     fprintf(fp, "{\n  \"defaultAction\": \"%s\"",
             g_default_kind == DEF_KILL ? "SCMP_ACT_KILL_PROCESS"
@@ -1248,17 +1247,35 @@ static int emit_json(FILE *fp)
     fprintf(fp, ",\n  \"architectures\": [\"%s\"],\n"
                 "  \"syscalls\": [\n", g_arch_json);
 
+    /* Objects are separated by commas; an empty plain-allow group is
+       omitted entirely (an OCI names array must be non-empty). */
+    int obj = 0;
+    #define OBJ_SEP (obj ? ",\n    " : "    ")
+
     /* Plain unconditional allows, grouped, in nr order. */
-    fprintf(fp, "    {\"names\": [");
-    for (i = 0; i < g_count; i++) {
-        int idx = (int)(g_by_nr[i] - g_table);
-        const sc_state *st = &g_states[idx];
-        if (effective_action(idx) == ACT_ALLOW && !st->has_conds) {
-            fprintf(fp, "%s\"%s\"", first ? "" : ", ", g_table[idx].name);
-            first = 0;
+    {
+        int nplain = 0;
+        for (i = 0; i < g_count; i++) {
+            int idx = (int)(g_by_nr[i] - g_table);
+            const sc_state *st = &g_states[idx];
+            if (effective_action(idx) == ACT_ALLOW && !st->has_conds)
+                nplain++;
+        }
+        if (nplain > 0) {
+            int any = 0;
+            fprintf(fp, "%s{\"names\": [", OBJ_SEP);
+            for (i = 0; i < g_count; i++) {
+                int idx = (int)(g_by_nr[i] - g_table);
+                const sc_state *st = &g_states[idx];
+                if (effective_action(idx) == ACT_ALLOW && !st->has_conds) {
+                    fprintf(fp, "%s\"%s\"", any ? ", " : "", g_table[idx].name);
+                    any = 1;
+                }
+            }
+            fprintf(fp, "], \"action\": \"SCMP_ACT_ALLOW\"}");
+            obj++;
         }
     }
-    fprintf(fp, "], \"action\": \"SCMP_ACT_ALLOW\"}");
 
     /* ENOSYS entries (preset or imported), grouped. */
     {
@@ -1268,16 +1285,17 @@ static int emit_json(FILE *fp)
             if (effective_action((int)k2) == ACT_ENOSYS)
                 have_enosys = 1;
         if (have_enosys) {
-        int any = 0;
-        fprintf(fp, ",\n    {\"names\": [");
-        for (i = 0; i < g_count; i++) {
-            int idx = (int)(g_by_nr[i] - g_table);
-            if (effective_action(idx) == ACT_ENOSYS) {
-                fprintf(fp, "%s\"%s\"", any ? ", " : "", g_table[idx].name);
-                any = 1;
+            int any = 0;
+            fprintf(fp, "%s{\"names\": [", OBJ_SEP);
+            for (i = 0; i < g_count; i++) {
+                int idx = (int)(g_by_nr[i] - g_table);
+                if (effective_action(idx) == ACT_ENOSYS) {
+                    fprintf(fp, "%s\"%s\"", any ? ", " : "", g_table[idx].name);
+                    any = 1;
+                }
             }
-        }
-        fprintf(fp, "], \"action\": \"SCMP_ACT_ERRNO\", \"errnoRet\": 38}");
+            fprintf(fp, "], \"action\": \"SCMP_ACT_ERRNO\", \"errnoRet\": 38}");
+            obj++;
         }
     }
 
@@ -1289,20 +1307,24 @@ static int emit_json(FILE *fp)
         if (effective_action(idx) != ACT_ALLOW || !st->has_conds)
             continue;
         for (a = 0; a < st->nalts; a++) {
-            fprintf(fp, ",\n    {\"names\": [\"%s\"], "
+            fprintf(fp, "%s{\"names\": [\"%s\"], "
                         "\"action\": \"SCMP_ACT_ALLOW\", \"args\": [",
-                    g_table[idx].name);
+                    OBJ_SEP, g_table[idx].name);
             for (k = 0; k < st->alts[a].nconds; k++) {
                 fprintf(fp, "%s", k ? ", " : "");
                 json_cond(fp, &st->alts[a].conds[k]);
             }
             fprintf(fp, "]}");
+            obj++;
         }
-        if (st->plain_allow)
-            fprintf(fp, ",\n    {\"names\": [\"%s\"], "
+        if (st->plain_allow) {
+            fprintf(fp, "%s{\"names\": [\"%s\"], "
                         "\"action\": \"SCMP_ACT_ALLOW\"}",
-                    g_table[idx].name);
+                    OBJ_SEP, g_table[idx].name);
+            obj++;
+        }
     }
+    #undef OBJ_SEP
     fprintf(fp, "\n  ]\n}\n");
     return ferror(fp) ? -1 : 0;
 }
