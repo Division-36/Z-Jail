@@ -60,11 +60,29 @@ before the unconditional entry (and a warning notes the shadowing).
 ## Outputs
 
 JSON follows the OCI runtime-spec seccomp object: `defaultAction`,
-`defaultErrnoRet`, `architectures: ["SCMP_ARCH_X86_64"]`, and
-`syscalls[]`. For `SCMP_CMP_MASKED_EQ`, `value` is the mask and
-`valueTwo` the expected result — `(arg & value) == valueTwo`
-(libseccomp `datum_a`/`datum_b`; note the field order, it is a
-long-standing interop trap).
+`defaultErrnoRet`, `architectures`, and `syscalls[]`. For
+`SCMP_CMP_MASKED_EQ`, `value` is the mask and `valueTwo` the expected
+result — `(arg & value) == valueTwo` (libseccomp `datum_a`/`datum_b`;
+note the field order, it is a long-standing interop trap).
+
+How the internal operators map to OCI:
+
+| Internal | Text rule | OCI JSON |
+|---|---|---|
+| `OP_EQ` (low 32 bits) | `eq v` | `SCMP_CMP_MASKED_EQ` mask `0xffffffff`, expected `v` |
+| `OP_EQ64` (high word zero) | `eq64 v` | `SCMP_CMP_EQ` with `value = v` |
+| `OP_MASK` | `mask m v` | `SCMP_CMP_MASKED_EQ` mask `m`, expected `v` |
+| `OP_NE` (low 32 bits) | `ne v` | `SCMP_CMP_NE` (see caveat) |
+
+An all-ones mask (`mask 0xffffffff v`) folds to `eq v` on input, matching
+the JSON importer. `eq64` is not arbitrary 64-bit equality: the BPF only
+adds a "high word == 0" check, so the constant must fit in u32; larger
+values are rejected rather than truncated.
+
+`OP_NE` caveat: OCI `SCMP_CMP_NE` compares all 64 bits while the C profile
+checks only the low 32 bits, so a JSON profile can be more permissive than
+its C table for 64-bit arguments. The tool warns on both export and import;
+there is no single-comparator OCI encoding of a low-32-bit `!=`.
 
 The C output is a self-contained translation unit defining
 `gen_profile[]`, `gen_profile_size` and `gen_arg_rules_size`. Compile
