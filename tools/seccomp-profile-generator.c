@@ -927,11 +927,21 @@ static int import_json_policy(const char *path)
                         } else if (strcmp(jop->str, "SCMP_CMP_NE") == 0) {
                             c->op = OP_NE;
                             c->v1 = val;
+                            fprintf(stderr, "warning: SCMP_CMP_NE on %s "
+                                            "compares 64 bits in OCI but "
+                                            "the C profile checks the low "
+                                            "32 bits\n", nm->str);
                         } else if (strcmp(jop->str, "SCMP_CMP_MASKED_EQ") == 0) {
                             uint32_t exp2;
-                            if (jnum_u32(jval2, &exp2) != 0) {
+                            if (jval2 == NULL) {
                                 fprintf(stderr, "%s: json: MASKED_EQ "
                                                 "needs valueTwo\n", path);
+                                goto out;
+                            }
+                            if (jnum_u32(jval2, &exp2) != 0) {
+                                fprintf(stderr, "%s: json: MASKED_EQ "
+                                                "valueTwo must be a u32 "
+                                                "integer\n", path);
                                 goto out;
                             }
                             if (val == UINT32_MAX) {
@@ -1202,6 +1212,19 @@ static void warn_overlaps(void)
         if (st->plain_allow && st->has_conds)
             fprintf(stderr, "warning: %s has both an unconditional allow "
                             "and argument rules; the rules are shadowed\n",
+                    g_table[i].name);
+    }
+    for (i = 0; i < g_count; i++) {
+        const sc_state *st = &g_states[i];
+        int a, k, ne = 0;
+        for (a = 0; a < st->nalts && !ne; a++)
+            for (k = 0; k < st->alts[a].nconds; k++)
+                if (st->alts[a].conds[k].op == OP_NE) { ne = 1; break; }
+        if (ne)
+            fprintf(stderr, "warning: NE rule for %s: OCI SCMP_CMP_NE "
+                            "compares all 64 bits while the C profile "
+                            "checks the low 32 bits; JSON and C differ "
+                            "for 64-bit arguments\n",
                     g_table[i].name);
     }
     if (g_preset_enosys) {

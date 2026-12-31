@@ -117,6 +117,23 @@ TNAME="folded rule emits no BPF mask" t grep -q '\.arg_idx = 2, \.value = 0x0, \
 "$GEN" "$W/fold.json" --c "$W/foldrt.c" 2>/dev/null
 TNAME="folded rule stable over JSON round-trip" t grep -q '\.arg_idx = 2, \.value = 0x0, \.mask = 0x0' "$W/foldrt.c"
 
+echo "=== NE width mismatch is warned about ==="
+printf 'arch x86_64\ndefault kill\nallow ioctl arg1 ne 0x5401\n' > "$W/ne.policy"
+"$GEN" "$W/ne.policy" --json "$W/ne.json" 2>"$W/ne.log"
+TNAME="text NE export warns" t grep -q 'SCMP_CMP_NE compares all 64 bits' "$W/ne.log"
+printf '%s' '{"defaultAction":"SCMP_ACT_KILL_PROCESS","architectures":["SCMP_ARCH_X86_64"],"syscalls":[{"names":["ioctl"],"action":"SCMP_ACT_ALLOW","args":[{"index":1,"value":21505,"op":"SCMP_CMP_NE"}]}]}' > "$W/neimp.json"
+"$GEN" "$W/neimp.json" --json "$W/neimp.out" 2>"$W/neimp.log"
+TNAME="json NE import warns" t grep -q 'compares 64 bits in OCI' "$W/neimp.log"
+
+echo "=== numeric edge validation ==="
+printf 'arch x86_64\ndefault kill\nallow mmap arg3 eq 4294967296\n' > "$W/big.policy"
+if "$GEN" "$W/big.policy" --json "$W/big.json" 2>/dev/null; then bad "text >u32 rejected"; else ok "text >u32 rejected"; fi
+printf '%s' '{"defaultAction":"SCMP_ACT_KILL_PROCESS","architectures":["SCMP_ARCH_X86_64"],"syscalls":[{"names":["mmap"],"action":"SCMP_ACT_ALLOW","args":[{"index":3,"value":4294967296,"op":"SCMP_CMP_EQ"}]}]}' > "$W/big.json"
+if "$GEN" "$W/big.json" --json "$W/big.out" 2>"$W/big.log"; then bad "json >u32 rejected"; else ok "json >u32 rejected"; fi
+printf '%s' '{"defaultAction":"SCMP_ACT_KILL_PROCESS","architectures":["SCMP_ARCH_X86_64"],"syscalls":[{"names":["mmap"],"action":"SCMP_ACT_ALLOW","args":[{"index":2,"value":4,"valueTwo":4294967296,"op":"SCMP_CMP_MASKED_EQ"}]}]}' > "$W/badv2.json"
+if "$GEN" "$W/badv2.json" --json "$W/badv2.out" 2>"$W/badv2.log"; then bad "bad valueTwo rejected"; else ok "bad valueTwo rejected"; fi
+TNAME="valueTwo diagnostic names the problem" t grep -q 'must be a u32 integer' "$W/badv2.log"
+
 echo "=== tracing front-end ==="
 printf '111 openat(AT_FDCWD, "x", O_RDONLY) = 3\n111 read(3, "y", 1) = 1\n222 write(1, "z", 1) = 1\n222 exit_group(0)\n+++ exited with 0 +++\n--- SIGCHLD {si_signo=SIGCHLD} ---\n' > "$W/trace.txt"
 python3 strace2policy.py "$W/trace.txt" > "$W/st.policy"
