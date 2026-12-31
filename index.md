@@ -31,10 +31,23 @@ sudo install -m 644 man/z_jail.1 /usr/local/share/man/man1/
 
 | Channel | Install |
 |---|---|
+| apt (Debian/Ubuntu) | signed repository, see below |
 | RubyGems | `gem install zjail` |
 | Homebrew tap | `brew tap division-36/tap && brew install zjail` |
 | Nix | `nix run github:Division-36/Z-Jail` |
 | Container | `docker run --rm ghcr.io/division-36/z-jail:1.2.0 --version` |
+
+### apt repository
+
+Signed by GPG key `EE312DB36D291264CFA633D88425CD491504A21A` (expires 2028-12-22):
+
+```sh
+curl -fsSL https://division-36.github.io/Z-Jail/apt/z-jail-archive-keyring.asc \
+  | sudo tee /usr/share/keyrings/z-jail-archive-keyring.asc >/dev/null
+echo "deb [signed-by=/usr/share/keyrings/z-jail-archive-keyring.asc] https://division-36.github.io/Z-Jail/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/z-jail.list
+sudo apt update && sudo apt install zjail
+```
 | Debian/Ubuntu (apt) | signed repository at `division-36.github.io/Z-Jail/apt` |
 
 ## Documentation
