@@ -265,7 +265,7 @@ z_jail --root=<dir> [--seccomp-enforce] [--dynamic] [--profile=auto] [--timeout-
 | `--profile=auto` | Enforce the profile matching the target (dynamic if it has PT_INTERP, otherwise static) |
 | `--timeout-sec=<s>` | CPU time limit in seconds (1–3600, default 30) |
 | `--as-mb=<mb>` | Address-space limit in MiB (16–8192, default 256) |
-| `--self-hash=<hex>` | Verify binary matches expected BLAKE2b-256 hash |
+| `--self-hash=<hex>` | Verify the running `z_jail` executable itself (`/proc/self/exe`) matches this BLAKE2b-256 hash; a self-integrity pin, separate from the target's audit fingerprint |
 | `--audit-anchor=<cmd>` | After each synced audit record, run `<cmd> <tip-hash> <audit-path>` (external trust anchor; absolute path to a root-owned, non-writable executable) |
 | `--quiet` | Suppress audit output |
 | `--no-audit` | Disable audit file creation entirely |
@@ -283,7 +283,7 @@ sudo z_jail --root=./roots --seccomp-enforce -- bin/hello_static
 scripts/stage-dynamic.sh ./bin/hello_dynamic ./roots/dyn
 sudo z_jail --root=./roots/dyn --dynamic -- bin/hello_dynamic
 
-# Run with binary integrity verification
+# Run with self-integrity verification (hash of the z_jail binary itself)
 sudo z_jail --root=./roots --seccomp-enforce \
   --self-hash=$(b2sum -l 256 z_jail | cut -c1-64) -- bin/program
 
@@ -328,7 +328,7 @@ syscall bit). See `man z_jail` (SIGNALS).
 ### Requirements
 
 - Linux kernel ≥ 5.4 (namespaces, seccomp-BPF, pivot_root)
-- GCC ≥ 11 (tested on 11, 13.3, 15.2)
+- GCC ≥ 11 (tested with 11, 13.3 and 15.x; release builds run 15.3)
 - No external libraries — just the standard C toolchain
 - For the test suite (root required): python3 and procps (`pgrep`)
 
@@ -339,7 +339,7 @@ make              # build z_jail (static-PIE; dist tarball ships it stripped)
 make install      # install to /usr/local/bin + man page
 make clean        # remove build artifacts
 make dist         # create release tarball
-make check        # smoke test (asserts --version matches VERSION)
+make check        # --version smoke test + version-manifest consistency
 ```
 
 ### Prebuilt packages
@@ -659,29 +659,12 @@ relative.
 
 ## Roadmap
 
-### v1.2.0 (current)
-- Seven ordered isolation layers
-- BLAKE2b-256 content fingerprinting
-- Audit JSON output with `append_only` tracking and `fdatasync` durability
-- seccomp-BPF jump offset validation (fail closed on overflow)
-- `--no-audit` flag to disable audit file creation
-- Parent-death protection re-armed after the credential drop and rechecked
-  through a pidfd plus a pipe-HUP detector; a minimal guard keeps a
-  no-whitelist guest from disarming it
-- `--audit-anchor=<cmd>` external trust anchor for the audit chain tip
-- `STATIC=1` glibc static-PIE default; `STATIC=musl` small dist build
-- minisign release signing (offline, manual)
-- 98 test scenarios (indexed 0-97) + 45 seccomp unit checks (22 emitter + 23 filter)
-- `--dynamic` profile (`dynamic-v1`) for dynamically linked targets
-- man page, completions (bash, zsh, fish)
-- seccomp robustness benchmark
+The maintained roadmap — shipped work, the v2/v3 plans and the review
+backlog — lives in [ROADMAP.md](ROADMAP.md). Current focus after 1.2.0:
 
-### v2 (planned)
-- External seccomp policy file (JSON or BPF source)
-- Custom namespace flags per sandbox instance
-- Configurable syscall whitelist via CLI
-- Performance profiling hooks for CI integration
-- Fuzz integration (oss-fuzz / libFuzzer)
+- `seccomp-profile-generator`: declarative text/OCI-JSON policy compiler with a C-table output, a tracing front-end and TLA+ checked decision logic (in `tools/`)
+- Distribution: signed apt repository, Ruby gem, container image, Homebrew tap and Nix flake
+- Planned: runtime loading of generated profiles, per-layer namespace flags, runtime allow/deny overrides, exact 64-bit argument rules, and fuzzing
 
 ---
 
