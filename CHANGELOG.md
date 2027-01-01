@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Security tooling
+
+- `seccomp-profile-generator`: preserve the 64-bit `SCMP_CMP_EQ` vs 32-bit
+  `OP_EQ` distinction across OCI JSON round-trips, omit empty allow groups,
+  fold all-ones masks, and warn on the `OP_NE` width mismatch. Reported and
+  fixed with regression tests by **Yang Wang (ISCAS)**
+  `<wangyang25@otcaix.iscas.ac.cn>` (issue #3, PR #4).
+
 ## [1.2.0] - 2026-12-21
 
 ### Added
