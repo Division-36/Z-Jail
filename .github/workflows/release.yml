@@ -34,7 +34,7 @@ jobs:
     - run: bash packaging/debian/make_deb.sh
     - run: |
         cd _dist
-        sha256sum z-jail-*.tar.gz packages/* > SHA256SUMS
+        { sha256sum z-jail-*.tar.gz; (cd packages && sha256sum *); } > SHA256SUMS
         cat SHA256SUMS
     - uses: softprops/action-gh-release@v3
       with:
