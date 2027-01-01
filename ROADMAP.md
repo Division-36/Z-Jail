@@ -20,6 +20,7 @@
 - seccomp policy configuration via external JSON file
 - Custom namespace flags per sandbox instance (`--CLONE_NEWNS`, `--no-net`, etc.)
 - Configurable syscall whitelist entries at runtime
+- Profile generator: an exact low-32-bit `NE` encoding and full 64-bit argument constants (the 32/64-bit `SCMP_CMP_NE` gap is currently warned and documented)
 - Per-sandbox rlimits (CPU and address-space limits are already configurable
   via `--timeout-sec`/`--as-mb`; NOFILE and NPROC remain fixed)
 - Performance profiling hooks for CI latency tracking
