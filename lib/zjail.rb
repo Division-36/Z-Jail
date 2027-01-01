@@ -8,7 +8,7 @@ require "pathname"
 # (lib/zjail/z_jail on Linux x86_64); Zjail.run executes a target inside
 # the sandbox and returns a Result parsed from the audit record.
 module Zjail
-  VERSION = "1.2.0"
+  VERSION = "1.3.0"
 
   Result = Struct.new(:exit_code, :verdict, :duration_ns, :fingerprint,
                       :stdout, :stderr, keyword_init: true)

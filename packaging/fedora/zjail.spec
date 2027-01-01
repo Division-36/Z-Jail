@@ -1,5 +1,5 @@
 Name:           zjail
-Version:        1.2.0
+Version:        1.3.0
 Release:        1%{?dist}
 Summary:        Multi-layer sandbox for native code execution on Linux
 License:        MIT
@@ -31,5 +31,8 @@ install -Dm644 LICENSE %{buildroot}%{_licensedir}/%{name}/LICENSE
 %{_mandir}/man1/z_jail.1*
 
 %changelog
+* Sat Jan 02 2027 Ziad Salah <zs.01117875692@gmail.com> - 1.3.0-1
+- Release 1.3.0: profile generator, apt repository, package channels, formal docs
+
 * Mon Dec 21 2026 Ziad Salah <zs.01117875692@gmail.com> - 1.2.0-1
 - Initial package

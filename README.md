@@ -270,7 +270,7 @@ z_jail --root=<dir> [--seccomp-enforce] [--dynamic] [--profile=auto] [--timeout-
 | `--quiet` | Suppress audit output |
 | `--no-audit` | Disable audit file creation entirely |
 | `--verbose` | Enable debug logging |
-| `--version` | Show build ID (`Z-Jail/1.2.0`) |
+| `--version` | Show build ID (`Z-Jail/1.3.0`) |
 | `--help` | Show usage and exit |
 
 ### Examples
@@ -348,7 +348,7 @@ The release tarball ships the prebuilt binary, man page and completions, so
 no toolchain is needed:
 
 ```sh
-tar xzf z-jail-1.2.0.tar.gz
+tar xzf z-jail-1.3.0.tar.gz
 sudo install -m 755 z_jail /usr/local/bin/
 sudo install -m 644 man/z_jail.1 /usr/local/share/man/man1/
 ```
@@ -358,7 +358,7 @@ sudo install -m 644 man/z_jail.1 /usr/local/share/man/man1/
 | RubyGems (Linux x86_64) | `gem install zjail` |
 | Homebrew tap (Linux) | `brew tap division-36/tap && brew install zjail` |
 | Nix | `nix run github:Division-36/Z-Jail` |
-| Container (Linux x86_64) | `docker run --rm ghcr.io/division-36/z-jail:1.2.0 --version` |
+| Container (Linux x86_64) | `docker run --rm ghcr.io/division-36/z-jail:1.3.0 --version` |
 | Debian/Ubuntu (apt) | signed repository, see below |
 | PyPI | wheel built by `make packages`; not published yet |
 
@@ -661,7 +661,7 @@ relative.
 ## Roadmap
 
 The maintained roadmap — shipped work, the v2/v3 plans and the review
-backlog — lives in [ROADMAP.md](ROADMAP.md). Current focus after 1.2.0:
+backlog — lives in [ROADMAP.md](ROADMAP.md). Current focus after 1.3.0:
 
 - `seccomp-profile-generator`: declarative text/OCI-JSON policy compiler with a C-table output, a tracing front-end and TLA+ checked decision logic (in `tools/`)
 - Distribution: signed apt repository, Ruby gem, container image, Homebrew tap and Nix flake

@@ -1,3 +1,10 @@
+zjail (1.3.0-1) unstable; urgency=medium
+
+  * Release 1.3.0: seccomp-profile-generator, signed apt repo and packages,
+    formal verification guide, unsafe-mode warning, review fixes.
+
+ -- Ziad Salah <zs.01117875692@gmail.com>  Sat, 02 Jan 2027 00:35:00 +0200
+
 zjail (1.2.0-1) unstable; urgency=medium
 
   * Initial package: static-PIE musl binary, man page, shell completions.

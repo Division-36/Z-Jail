@@ -28,10 +28,10 @@
 /* Fallbacks for standalone compiles; the Makefile overrides both from
    the VERSION file (-DZJAIL_VERSION / -DZJAIL_BUILD_ID). */
 #ifndef ZJAIL_BUILD_ID
-#define ZJAIL_BUILD_ID   "Z-Jail/1.2.0"
+#define ZJAIL_BUILD_ID   "Z-Jail/1.3.0"
 #endif
 #ifndef ZJAIL_VERSION
-#define ZJAIL_VERSION    "1.2.0"
+#define ZJAIL_VERSION    "1.3.0"
 #endif
 #define LOG_NONE  0
 #define LOG_ERROR 1

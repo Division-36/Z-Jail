@@ -14,7 +14,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 __all__ = ["run", "Result", "__version__"]
 

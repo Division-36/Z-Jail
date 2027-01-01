@@ -1,6 +1,11 @@
 # Roadmap
 
-## v1.2.0 (current)
+## v1.3.0 (current)
+- `seccomp-profile-generator` (text/OCI-JSON policy -> OCI JSON + C table), x86_64/aarch64 tables, `strace2policy` front-end, `ProfileGenerator.tla`
+- Signed apt repository + `.deb`, Ruby gem, GHCR scratch image, Homebrew tap, Nix flake, Alpine recipe
+- Formal verification guide; unsafe-mode warning; release/CI hardening
+
+## v1.2.0
 - Seven ordered isolation layers
 - BLAKE2b-256 content fingerprinting
 - Audit JSON output (`z-jail.audit/v1`) with `append_only` tracking and `fdatasync` durability

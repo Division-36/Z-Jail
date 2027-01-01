@@ -1,14 +1,50 @@
 # Changelog
 
-## [Unreleased]
+## [1.3.0] - 2027-01-02
 
-### Security tooling
+### Added
+- `seccomp-profile-generator` (`tools/`): a declarative policy compiler from a
+  small text format or OCI JSON to OCI JSON and/or a C table for the emitter,
+  with x86_64 and aarch64 syscall tables, named groups, argument rules
+  (`eq`/`ne`/`mask`/`eq64`), an ENOSYS-fallback preset, deterministic output
+  and instruction-budget checks.
+- `tools/strace2policy.py`: tracing front-end that turns `strace` output into a
+  reviewable policy skeleton.
+- `ProfileGenerator.tla`: fourth TLA+ model covering the compiler's decision
+  logic (6,912-state TLC run); a new `docs/FORMAL_VERIFICATION.md` guide.
+- Signed apt repository (`packaging/apt/`, published on GitHub Pages), a
+  Debian `.deb` builder, an Alpine `APKBUILD`, a published Ruby gem, a
+  scratch-based container image on GHCR, a Homebrew tap and a verified Nix
+  flake.
+- A visible stderr warning when seccomp filtering is off (only the
+  parent-death guard is active).
 
-- `seccomp-profile-generator`: preserve the 64-bit `SCMP_CMP_EQ` vs 32-bit
-  `OP_EQ` distinction across OCI JSON round-trips, omit empty allow groups,
-  fold all-ones masks, and warn on the `OP_NE` width mismatch. Reported and
-  fixed with regression tests by **Yang Wang (ISCAS)**
+### Changed
+- Release workflow builds and attaches the wheel, gem and `.deb` alongside the
+  tarball, with basename-only `SHA256SUMS` entries that verify in a flat
+  download directory.
+- README gains a Formal Verification section, a package/channel table and
+  corrected self-hash/version wording; the duplicated roadmap now points at
+  `ROADMAP.md` as the single source.
+- CI runs `make check` (version-manifest consistency) and the generator tests.
+
+### Fixed
+- Generator OCI round-trip: preserve the 64-bit `SCMP_CMP_EQ` vs 32-bit
+  `OP_EQ`/`OP_EQ64` distinction; omit empty allow groups; fold all-ones masks;
+  warn on the 32-bit `NE` vs 64-bit OCI mismatch. Reported and fixed with
+  regression tests by **Yang Wang (ISCAS)**
   `<wangyang25@otcaix.iscas.ac.cn>` (issue #3, PR #4).
+- Audit append-only warning names the real path; `make CFLAGS=...` keeps the
+  internal flags; zsh `--self-hash` completion takes an argument; executable
+  bits on directly-invoked scripts; flake installs under the correct prefix;
+  `.shellcheckrc` uses shellcheck's format; `hash_known.py` vectors match the
+  C tests.
+
+### Security
+- The shipped `z_jail` runtime behavior is unchanged from the audited 1.2.0
+  profiles; the new generator and packaging are additive tooling. A bare
+  invocation still installs only the parent-death guard and now says so
+  explicitly.
 
 ## [1.2.0] - 2026-12-21
 

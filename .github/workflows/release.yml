@@ -10,7 +10,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - run: |
-        # The tag must be v<VERSION> or a pre-release of it (v1.2.0-beta);
+        # The tag must be v<VERSION> or a pre-release of it (v<VERSION>-beta);
         # any other version is refused before anything is built.
         case "$GITHUB_REF_NAME" in
           "v$(cat VERSION)"|"v$(cat VERSION)"-*) ;;

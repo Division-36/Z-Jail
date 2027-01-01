@@ -1,6 +1,6 @@
 # Maintainer: Ziad Salah <zs.01117875692@gmail.com>
 pkgname=zjail
-pkgver=1.2.0
+pkgver=1.3.0
 pkgrel=1
 pkgdesc="Multi-layer sandbox for native code execution on Linux (seven isolation layers)"
 arch=('x86_64')
