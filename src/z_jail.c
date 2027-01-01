@@ -369,6 +369,8 @@ int main(int argc,char**argv){
             return 1;
         }
     }
+    if(!cfg.seccomp_enforce)
+        fprintf(stderr,"z_jail: warning: seccomp syscall filtering is OFF; only the parent-death guard is active (add --seccomp-enforce, --dynamic or --profile=auto for the full whitelist)\n");
     {int r=do_self_hash(self_hash_hex);if(r<0){return r==-2?3:2;}}
     /* Fingerprint the target as the guest resolves it (jail semantics),
        computed by the parent before clone, and only when a consumer

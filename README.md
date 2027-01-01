@@ -287,11 +287,11 @@ sudo z_jail --root=./roots/dyn --dynamic -- bin/hello_dynamic
 sudo z_jail --root=./roots --seccomp-enforce \
   --self-hash=$(b2sum -l 256 z_jail | cut -c1-64) -- bin/program
 
-# Quiet mode (no audit JSON)
-sudo z_jail --root=./roots --quiet -- bin/program
+# Quiet mode (no audit JSON); seccomp stays on
+sudo z_jail --root=./roots --seccomp-enforce --quiet -- bin/program
 
-# Disable audit file creation entirely
-sudo z_jail --root=./roots --no-audit -- bin/program
+# Disable audit file creation entirely (seccomp stays on)
+sudo z_jail --root=./roots --seccomp-enforce --no-audit -- bin/program
 ```
 
 ### Exit Codes
