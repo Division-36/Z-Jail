@@ -638,6 +638,7 @@ relative.
 | `docs/BENCHMARKS.md` | Performance benchmarks |
 | `docs/BUILD.md` | Build instructions |
 | `tests/formal/README.md` | Four TLA+ models and how to run TLC |
+| `docs/FORMAL_VERIFICATION.md` | What the models prove, how to run them, and their scope |
 | `tools/README.md` | `seccomp-profile-generator` policy format and outputs |
 | `_benchmarks/reports/kernel_matrix_20261219/REPORT.md` | 98/98 matrix on Ubuntu 22.04 / 24.04 / 26.04 kernels |
 | `docs/adr/` | Architecture Decision Records (5 docs) |
