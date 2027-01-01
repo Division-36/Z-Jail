@@ -142,7 +142,7 @@ static void scrub_fds(const int *keeps_in, int nkeeps)
     }
     {
         struct rlimit rl;
-        rlim_t lim = 1024, i;
+        rlim_t lim = 1024;
         if (getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur > 3 && rl.rlim_cur != RLIM_INFINITY)
             lim = rl.rlim_cur;
         for (i = 3; i < lim; i++) if (!is_kept(keeps, nk, (int)i)) close((int)i);
