@@ -38,6 +38,7 @@
 - [Usage](#usage)
 - [Build & Install](#build--install)
 - [Testing](#testing)
+- [Formal Verification](#formal-verification)
 - [Performance](#performance)
 - [Threat Model](#threat-model)
 - [Documentation](#documentation)
@@ -524,6 +525,36 @@ Requires root for namespace creation. The test suite covers:
 
 ---
 
+## Formal Verification
+
+The security-critical decision logic is modeled in TLA+ and checked
+exhaustively with the TLC model checker. The models run in CI
+(`.github/workflows/build.yml`) alongside the C tests:
+
+| Model | What TLC proves |
+|---|---|
+| `SeccompProfile.tla` | Across both profiles: no anonymous executable memory, no `mprotect`-to-exec, no shared executable mapping, no file RWX; the dynamic loader's file-segment case stays allowed |
+| `ProfileGenerator.tla` | The policy compiler: deny always wins, unknown syscall names are never silently dropped, oversize filters are refused, a failed generation emits no partial profile, allows are monotone, and ENOSYS fallbacks resolve to ENOSYS |
+| `AuditChain.tla` | With append-only storage and the audit lock held across writes, the hash chain stays valid and only grows |
+| `LayerOrder.tla` | `execve` is reachable only after `pivot_root`, and after seccomp whenever enforcement is enabled |
+
+Run them locally (JDK required; `tla2tools.jar` is downloaded once):
+
+```sh
+cd tests/formal
+java -cp tla2tools.jar tlc2.TLC -workers auto SeccompProfile.tla
+java -cp tla2tools.jar tlc2.TLC -workers auto ProfileGenerator.tla
+java -cp tla2tools.jar tlc2.TLC -workers auto AuditChain.tla
+java -cp tla2tools.jar tlc2.TLC -workers auto LayerOrder.tla
+```
+
+The models cover the rules and their ordering, not the kernel BPF verifier
+or the C parser; the emitter unit tests, the generated-profile test and the
+98-scenario suite check the implementation against those rules. See
+[`tests/formal/README.md`](tests/formal/README.md).
+
+---
+
 ## Performance
 
 Measured on native Ubuntu 26.04 LTS (kernel 7.0.0, Intel i7-11800H, 4 vCPUs,
@@ -606,12 +637,16 @@ relative.
 | `docs/BLAKE2B.md` | BLAKE2b implementation details |
 | `docs/BENCHMARKS.md` | Performance benchmarks |
 | `docs/BUILD.md` | Build instructions |
-| `docs/adr/` | Architecture Decision Records (4 docs) |
+| `tests/formal/README.md` | Four TLA+ models and how to run TLC |
+| `tools/README.md` | `seccomp-profile-generator` policy format and outputs |
+| `_benchmarks/reports/kernel_matrix_20261219/REPORT.md` | 98/98 matrix on Ubuntu 22.04 / 24.04 / 26.04 kernels |
+| `docs/adr/` | Architecture Decision Records (5 docs) |
 | `man/z_jail.1` | Man page |
-| `SECURITY.md` | Security policy and reporting |
+| `SECURITY.md` | Security policy, reporting and acknowledgments |
+| `RELEASE-SIGNING.md` | minisign release key and apt GPG key fingerprints |
 | `CONTRIBUTING.md` | How to contribute |
 | `CHANGELOG.md` | Release history |
-| `ROADMAP.md` | Future plans |
+| `ROADMAP.md` | Future plans (single source for the roadmap) |
 
 ---
 
