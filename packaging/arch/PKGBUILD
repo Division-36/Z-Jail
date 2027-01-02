@@ -8,7 +8,7 @@ url="https://github.com/Division-36/Z-Jail"
 license=('MIT')
 makedepends=('gcc' 'make')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/Division-36/Z-Jail/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('ffe970771bb4afc95a0d9bde06e69d08012e3bc9600f1aaf457e110d8ca9314c')
+sha256sums=('f6a1015b198750cb8259bfd2ce0a39cf77ca2420f41a0bf991ce10855a952e15')
 
 build() {
     cd "$srcdir/Z-Jail-$pkgver"
