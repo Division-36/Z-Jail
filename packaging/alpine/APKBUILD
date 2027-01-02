@@ -9,7 +9,7 @@ license="MIT"
 makedepends="gcc make musl-dev"
 source="$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz"
 builddir="$srcdir/Z-Jail-$pkgver"
-sha512sums="bb83402b2df20b68baa8f38ca0af660fdb26f30a76638c97e675340cc0866c12db96f330677cd8f1f2d51a392d966620cf687118772de7b4a25d44bfc3643af2  zjail-1.3.0.tar.gz"
+sha512sums="aae8aa1b990796c4b1ce011ff23b0e1d5ae8ddb94cbb7444181aa226ac3e92d04afadcfb7c9e0b3b3ea7350b874943a9551fdd1ae955128aa0cdfbe684f7420f  zjail-1.3.0.tar.gz"
 
 build() {
 	cd "$builddir"
