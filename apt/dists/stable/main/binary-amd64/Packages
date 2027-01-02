@@ -1,14 +1,14 @@
 Package: zjail
 Source: zjail
-Version: 1.2.0-1
+Version: 1.3.0-1
 Architecture: amd64
 Maintainer: Ziad Salah <zs.01117875692@gmail.com>
 Installed-Size: 236
-Filename: pool/main/z/zjail/zjail_1.2.0-1_amd64.deb
-Size: 62648
-MD5sum: 32cb8fc0e1f0ff1eedccce96f00aad57
-SHA1: 8b509fabc0a510baa0e9889d004e98606d508055
-SHA256: ff4d63c0a381ecdc790ce3e8d9620d4475bd9a0ef6ddbb7b249ee609097730df
+Filename: pool/main/z/zjail/zjail_1.3.0-1_amd64.deb
+Size: 65802
+MD5sum: 9615a278fb1990eeece5f65d584210d0
+SHA1: 3fab5542acfda081c1ebc3455130769a1b78dc68
+SHA256: a2f16a735395a79175d745fc65e13c7873e36abb9487a6ed0ba2dea5b2f922b3
 Section: utils
 Priority: optional
 Homepage: https://division-36.github.io/Z-Jail/

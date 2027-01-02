@@ -5,13 +5,13 @@ Codename: stable
 Architectures: amd64
 Components: main
 Description: Z-Jail apt repository (static-PIE musl binary)
-Date: Thu, 24 Dec 2026 09:41:59 UTC
+Date: Sat, 02 Jan 2027 14:05:30 UTC
 MD5Sum:
- 174ac8fe1aa1438227d8ccd469b4a3de              778 main/binary-amd64/Packages
- 2cf70e0fc18f57e29c998cafd80ab611              563 main/binary-amd64/Packages.gz
+ 67e0b3fdb74c3cc08a83856c5d528aff              778 main/binary-amd64/Packages
+ c18765cdf59abf5b50afe0d48caee1cc              565 main/binary-amd64/Packages.gz
 SHA1:
- ab92f88a2c4512a70e9ca921c2e4c6b2cf5217db              778 main/binary-amd64/Packages
- 58b90648c0a996ece47caa20e3a81851c2c41dbe              563 main/binary-amd64/Packages.gz
+ 0a637d615557f67ff0812da86157a953168815f9              778 main/binary-amd64/Packages
+ 461febba9ea7ad13a45ba924d967d68c5cfc3dc6              565 main/binary-amd64/Packages.gz
 SHA256:
- 5a3772b02b13bdb4b7b2ba7d58e4362b19e74dab1962b5c2218561a42d8ec966              778 main/binary-amd64/Packages
- 2259a5d350648da6304a87a95d3866cfcade2e4f22120f0c8513902e35860e37              563 main/binary-amd64/Packages.gz
+ 0b2e08f0ad31c3c75bb752f0413fe1f3a238232f719f7bc3e6f9d3f006289c9f              778 main/binary-amd64/Packages
+ 96c88b45c268a615555870cdc6bed5602abf08418a7c8ebd7d43fe76578c6097              565 main/binary-amd64/Packages.gz
