@@ -72,7 +72,7 @@ static int open_anchor(const char *cmd){
     if(!cmd||cmd[0]!='/')return -1;
     fd=open(cmd,O_PATH|O_NOFOLLOW|O_CLOEXEC);
     if(fd<0)return -1;
-    if(fstat(fd,&st)<0||!S_ISREG(st.st_mode)||st.st_uid!=geteuid()||(st.st_mode&0022)){
+    if(fstat(fd,&st)<0||!S_ISREG(st.st_mode)||st.st_uid!=geteuid()||(st.st_mode&0022)||!(st.st_mode&0111)){
         close(fd); return -1;
     }
     return fd;

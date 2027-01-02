@@ -342,5 +342,15 @@ printf '#!/bin/sh\nexit 0\n' > "$zj_anchor_dir/real.sh"; chmod 0700 "$zj_anchor_
 ln -s real.sh "$zj_anchor_dir/link.sh"
 test_ec "scenario 97: symlink --audit-anchor rejected" 1 --root="$D/roots/hello" --seccomp-enforce --audit-anchor="$zj_anchor_dir/link.sh" -- bin/hello_static
 rm -rf "$zj_anchor_dir"
+# 98: a regular, owner-only but non-executable anchor is refused before launch
+# (open_anchor requires at least one execute bit), not only at exec time.
+zj_anchor_dir=$(mktemp -d "$D/anchor.XXXXXX")
+printf '#!/bin/sh\nexit 0\n' > "$zj_anchor_dir/noexec.sh"
+chmod 0644 "$zj_anchor_dir/noexec.sh"
+err=$(cd "$SELF/.." && timeout -k 2 20 "$Z" --root="$D/roots/hello" --seccomp-enforce --audit-anchor="$zj_anchor_dir/noexec.sh" -- bin/hello_static </dev/null 2>&1 >/dev/null); e=$?
+if skip_if "$e" "scenario 98: non-executable anchor rejected"; then :
+elif [[ $e -eq 1 && $err == *audit-anchor* && $err == *executable* ]]; then pass "scenario 98: non-executable anchor rejected"
+else fail "scenario 98: non-executable anchor rejected" "ec=$e err='$err'"; fi
+rm -rf "$zj_anchor_dir"
 echo;echo "=== $P passed, $F failed, $S skipped ==="
 if [[ $F -gt 0 ]]; then exit $F; elif [[ $S -gt 0 ]]; then echo "refusing to pass with $S skipped scenarios (run as root)"; exit 2; else exit 0; fi
